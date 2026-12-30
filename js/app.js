@@ -40,6 +40,7 @@
   let notifiedUpdateVersion = null;
   let turnTimerInterval = null;
   let hostAutoTriggeredDeadline = null;
+  let isMigratingHost = false;
 
   // Power gauge state
   let isCharging = false;
@@ -75,6 +76,10 @@
     onClientDisconnect: (peerId) => handleClientDisconnect(peerId),
     onHostMessage: (msg) => handleHostMessage(msg),
     onHostDisconnect: () => {
+      if (viewState.phase === 'playing' && roomCode) {
+        triggerHostMigration();
+        return;
+      }
       showToast('방장과의 연결이 종료되었습니다.');
       leaveToLobby('방장이 방을 나갔거나 연결이 끊어졌습니다.');
     },
@@ -396,7 +401,9 @@
     isDiceRolling = false;
     isMoveAnimating = false;
     displayPos = {};
-    net.disconnect();
+    const leaveSignal = (isHost && viewState.phase === 'playing') ? 'HOST_MIGRATE' : 'HOST_LEFT';
+    isMigratingHost = false;
+    net.disconnect(leaveSignal);
     isHost = false;
     roomCode = '';
     myId = '';
@@ -451,6 +458,16 @@
       return;
     }
 
+    if (msg.type === 'REJOIN' && msg.prevId) {
+      const existing = engine.getPlayer(msg.prevId);
+      if (existing) {
+        remapPlayerId(engine.state, msg.prevId, peerId);
+        broadcastState([{ type: 'toast', text: `${existing.name}님이 재연결되었습니다.` }]);
+        return;
+      }
+      return;
+    }
+
     if (msg.type === 'CHAT') {
       const sender = engine.getPlayer(peerId);
       if (!sender || !msg.text) return;
@@ -492,11 +509,29 @@
       leaveToLobby('방장이 방을 종료했습니다.');
       return;
     }
+    if (msg.type === 'HOST_MIGRATE') {
+      if (viewState.phase === 'playing' && roomCode) {
+        triggerHostMigration();
+      } else {
+        leaveToLobby('방장이 방을 종료했습니다.');
+      }
+      return;
+    }
     if (msg.type === 'STATE') {
       viewState = msg.state;
       applyStateUpdate(msg.events || []);
       return;
     }
+    if (msg.type === 'REJOIN' && msg.prevId) {
+      const existing = engine.getPlayer(msg.prevId);
+      if (existing) {
+        remapPlayerId(engine.state, msg.prevId, peerId);
+        broadcastState([{ type: 'toast', text: `${existing.name}님이 재연결되었습니다.` }]);
+        return;
+      }
+      return;
+    }
+
     if (msg.type === 'CHAT') {
       appendChatMessage(msg.data);
       return;
@@ -1388,7 +1423,7 @@
       { level: 0, label: '땅만 구매', cost: eco.price, toll: eco.toll[0], locked: false },
       { level: 1, label: '땅 + 🏡 별장', cost: eco.price + eco.build.villa, toll: eco.toll[1], locked: false },
       { level: 2, label: '땅 + 🏢 빌딩', cost: eco.price + eco.build.villa + eco.build.building, toll: eco.toll[2], locked: false },
-      { level: 3, label: '땅 + 🏨 호텔 (인수 불가)', cost: eco.price + eco.build.villa + eco.build.building + eco.build.hotel, toll: eco.toll[3], locked: !hasLap },
+      { level: 3, label: '땅 + 🏨 호텔', cost: eco.price + eco.build.villa + eco.build.building + eco.build.hotel, toll: eco.toll[3], locked: !hasLap },
     ];
     selectedBuildLevel = me.money >= options[1].cost ? 1 : 0;
 
@@ -1474,7 +1509,7 @@
       const locked = lvl >= 3 && !hasLap;
       options.push({
         level: lvl,
-        label: `${getBuildingIcons(lvl, tile)} ${getBuildingLabel(lvl, tile)}${lvl === 3 ? ' (인수 불가)' : ''}`,
+        label: `${getBuildingIcons(lvl, tile)} ${getBuildingLabel(lvl, tile)}`,
         cost,
         toll: eco.toll[lvl],
         locked,
@@ -1617,7 +1652,7 @@
           <div class="price-row"><span>기본 통행료</span><span>${formatMoney(eco.toll[0])}</span></div>
           <div class="price-row"><span>🏡 별장 (+${formatMoney(eco.build.villa)})</span><span>통행료 ${formatMoney(eco.toll[1])}</span></div>
           <div class="price-row"><span>🏢 빌딩 (+${formatMoney(eco.build.building)})</span><span>통행료 ${formatMoney(eco.toll[2])}</span></div>
-          <div class="price-row"><span>🏨 호텔 (+${formatMoney(eco.build.hotel)})</span><span>${formatMoney(eco.toll[3])} · 인수 불가</span></div>
+          <div class="price-row"><span>🏨 호텔 (+${formatMoney(eco.build.hotel)})</span><span>통행료 ${formatMoney(eco.toll[3])}</span></div>
           <div class="price-row" style="background:#fff9e3"><span>${tile.landmark.icon} ${tile.landmark.name} (+${formatMoney(eco.build.landmark)})</span><strong>${formatMoney(eco.toll[4])} · 인수 불가</strong></div>
         </div>
       `;
@@ -1667,7 +1702,7 @@
         <li>출발 자금 <strong>${formatMoney(stake.startMoney)}</strong>, 출발지 통과 시 월급 <strong>${formatMoney(stake.salary)}</strong></li>
         <li><strong>건물 건설</strong>: 1바퀴 완주 전엔 <strong>별장·빌딩</strong>까지, 1바퀴 완주 후엔 <strong>호텔</strong>까지 바로 건설 가능!</li>
         <li><strong>랜드마크</strong>: 호텔 상태에서 다시 방문하면 고유 랜드마크 완공!</li>
-        <li><strong>호텔·랜드마크</strong>가 지어진 도시는 <strong>상대가 인수할 수 없습니다!</strong></li>
+        <li><strong>랜드마크</strong>가 완공된 도시는 <strong>상대가 인수할 수 없습니다!</strong> (호텔까지는 인수 가능)</li>
         <li><strong>팀전</strong>: 같은 팀원의 땅에 도착하면 <strong>통행료 무료!</strong> 상대 팀이 모두 파산하면 승리합니다.</li>
         <li>상대 도시(랜드마크 제외)에 통행료를 낸 뒤 <strong>총 투자금의 1.5배</strong>로 인수할 수 있습니다.</li>
         <li>주사위는 버튼(또는 Space)을 길게 눌렀다 떼는 힘 조절 게이지로 굴립니다.</li>
@@ -1796,6 +1831,88 @@
         }
       }
     }, 300);
+  }
+
+  /* ---- In-Game Host Migration (방장 자동 인계) ---- */
+  function remapPlayerId(state, oldId, newId) {
+    if (!state || !oldId || !newId || oldId === newId) return;
+    state.players.forEach((p) => {
+      if (p.id === oldId) p.id = newId;
+    });
+    Object.values(state.properties || {}).forEach((prop) => {
+      if (prop.ownerId === oldId) prop.ownerId = newId;
+    });
+    if (state.pendingAction) {
+      if (state.pendingAction.playerId === oldId) state.pendingAction.playerId = newId;
+      if (state.pendingAction.ownerId === oldId) state.pendingAction.ownerId = newId;
+      if (state.pendingAction.creditorId === oldId) state.pendingAction.creditorId = newId;
+    }
+    if (state.winnerId === oldId) state.winnerId = newId;
+    if (typeof displayPos[oldId] === 'number') {
+      displayPos[newId] = displayPos[oldId];
+      delete displayPos[oldId];
+    }
+  }
+
+  async function triggerHostMigration() {
+    if (isMigratingHost || viewState.phase !== 'playing' || !roomCode) return;
+    isMigratingHost = true;
+
+    const oldHost = viewState.players.find((p) => p.isHost);
+    const oldHostId = oldHost ? oldHost.id : null;
+    const oldHostName = oldHost ? oldHost.name : '이전 방장';
+
+    // 다음 생존 플레이어 중 첫 번째 사람이 새 방장 승계!
+    const candidates = viewState.players.filter((p) => !p.bankrupt && p.id !== oldHostId);
+    if (!candidates.length) {
+      isMigratingHost = false;
+      leaveToLobby('남아 있는 플레이어가 없어 방이 종료되었습니다.');
+      return;
+    }
+
+    const nextHost = candidates[0];
+    const targetRoomCode = roomCode;
+    const prevMyId = myId;
+
+    if (nextHost.id === prevMyId) {
+      showToast('방장이 나가서 방장을 인계받는 중...');
+      try {
+        const res = await net.becomeHost(targetRoomCode);
+        isHost = true;
+        myId = res.myId;
+        roomCode = targetRoomCode;
+
+        engine.state = clone(viewState);
+        if (oldHostId) engine.removePlayer(oldHostId);
+        remapPlayerId(engine.state, prevMyId, myId);
+        engine.state.players.forEach((p) => { p.isHost = p.id === myId; });
+
+        isMigratingHost = false;
+        const msg = `${oldHostName}님이 퇴장하여 ${nextHost.name}님이 새 방장이 되었습니다!`;
+        broadcastState([{ type: 'toast', text: msg }]);
+        broadcastChat({ system: true, text: msg });
+      } catch (err) {
+        isMigratingHost = false;
+        leaveToLobby('방장 인계에 실패했습니다.');
+      }
+      return;
+    }
+
+    // 나머지 참가자는 새 방장에게 자동 재연결
+    showToast(`${oldHostName}님 퇴장 — 새 방장(${nextHost.name})에 연결 중...`);
+    setTimeout(async () => {
+      try {
+        const res = await net.reconnectToHost(targetRoomCode, prevMyId);
+        isHost = false;
+        myId = res.myId;
+        roomCode = targetRoomCode;
+        isMigratingHost = false;
+        showToast(`새 방장(${nextHost.name})에 연결되었습니다!`);
+      } catch (err) {
+        isMigratingHost = false;
+        leaveToLobby('새 방장에 재연결하지 못했습니다.');
+      }
+    }, 1500);
   }
 
   /* ---- Auto Latest-Version Check (GitHub Pages cache bypass) ---- */

@@ -668,8 +668,8 @@ class GameEngine {
 
       const prop = this.state.properties[tile.id];
       const takeoverCost = Math.round(prop.invested * BM_CONSTANTS.TAKEOVER_MULTIPLIER);
-      // 호텔(level 3)·랜드마크(level 4) 및 관광지는 인수 불가!
-      if (tile.type === 'city' && prop.level < 3 && payer.money >= takeoverCost) {
+      // 랜드마크(level 4) 및 관광지는 인수 불가! (호텔까지는 인수 가능)
+      if (tile.type === 'city' && prop.level < 4 && payer.money >= takeoverCost) {
         this.state.pendingAction = {
           type: 'takeover',
           playerId: payer.id,
@@ -789,7 +789,7 @@ class GameEngine {
     const owner = this.getPlayer(act.ownerId);
     const tile = BM_BOARD[act.tileId];
     const prop = this.state.properties[tile.id];
-    if (!prop || prop.level >= 3) return { ok: false, error: '호텔·랜드마크는 인수할 수 없습니다.' };
+    if (!prop || prop.level >= 4) return { ok: false, error: '랜드마크는 인수할 수 없습니다.' };
     if (player.money < act.cost) return { ok: false, error: '인수 자금이 부족합니다.' };
 
     player.money -= act.cost;

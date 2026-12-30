@@ -225,13 +225,126 @@ class NetworkManager {
     }
   }
 
-  disconnect() {
-    if (this.isHost && this.clients.size > 0) {
-      this.broadcast({ type: 'HOST_LEFT' });
-    }
-    this.clients.forEach((c) => {
-      try { c.close(); } catch (_) {}
+  becomeHost(code) {
+    return new Promise((resolve, reject) => {
+      try { this.ensurePeerLib(); } catch (e) { return reject(e); }
+      this.destroyPeerOnly();
+      this.isHost = true;
+      this.roomCode = code;
+      const peerId = PEER_PREFIX + code;
+
+      const tryOpen = (triesLeft) => {
+        const peer = new Peer(peerId, { debug: 0 });
+        let settled = false;
+
+        peer.on('open', (id) => {
+          settled = true;
+          this.peer = peer;
+          this.myId = id;
+          this.cb.onStatus && this.cb.onStatus('online');
+          resolve({ roomCode: code, myId: id });
+        });
+
+        peer.on('connection', (conn) => this.handleIncomingClient(conn));
+
+        peer.on('error', (err) => {
+          if (!settled) {
+            try { peer.destroy(); } catch (_) {}
+            if (triesLeft > 0) {
+              setTimeout(() => tryOpen(triesLeft - 1), 900);
+              return;
+            }
+            settled = true;
+            reject(new Error(this.translateError(err)));
+            return;
+          }
+          this.cb.onError && this.cb.onError(this.translateError(err));
+        });
+
+        peer.on('disconnected', () => {
+          this.cb.onStatus && this.cb.onStatus('offline');
+        });
+      };
+
+      tryOpen(8);
     });
+  }
+
+  reconnectToHost(code, prevId) {
+    return new Promise((resolve, reject) => {
+      try { this.ensurePeerLib(); } catch (e) { return reject(e); }
+      this.destroyPeerOnly();
+      this.isHost = false;
+      this.roomCode = code;
+
+      const tryConnect = (triesLeft) => {
+        const peer = new Peer(undefined, { debug: 0 });
+        let settled = false;
+        let timer = null;
+
+        peer.on('open', (id) => {
+          this.peer = peer;
+          this.myId = id;
+          const conn = peer.connect(PEER_PREFIX + code, { reliable: true });
+          this.hostConn = conn;
+
+          timer = setTimeout(() => {
+            if (!settled) {
+              settled = true;
+              try { conn.close(); } catch (_) {}
+              try { peer.destroy(); } catch (_) {}
+              if (triesLeft > 0) setTimeout(() => tryConnect(triesLeft - 1), 1100);
+              else reject(new Error('새 방장에 연결하지 못했습니다.'));
+            }
+          }, 5000);
+
+          conn.on('open', () => {
+            clearTimeout(timer);
+            settled = true;
+            this.cb.onStatus && this.cb.onStatus('online');
+            conn.send({ type: 'REJOIN', prevId });
+            resolve({ roomCode: code, myId: id });
+          });
+
+          conn.on('data', (msg) => {
+            if (msg && typeof msg === 'object' && this.cb.onHostMessage) {
+              this.cb.onHostMessage(msg);
+            }
+          });
+
+          conn.on('close', () => {
+            this.cb.onStatus && this.cb.onStatus('offline');
+            if (this.cb.onHostDisconnect) this.cb.onHostDisconnect();
+          });
+
+          conn.on('error', () => {
+            if (!settled) {
+              clearTimeout(timer);
+              settled = true;
+              try { peer.destroy(); } catch (_) {}
+              if (triesLeft > 0) setTimeout(() => tryConnect(triesLeft - 1), 1100);
+              else reject(new Error('새 방장에 연결하지 못했습니다.'));
+            }
+          });
+        });
+
+        peer.on('error', () => {
+          clearTimeout(timer);
+          if (!settled) {
+            settled = true;
+            try { peer.destroy(); } catch (_) {}
+            if (triesLeft > 0) setTimeout(() => tryConnect(triesLeft - 1), 1100);
+            else reject(new Error('새 방장에 연결하지 못했습니다.'));
+          }
+        });
+      };
+
+      tryConnect(8);
+    });
+  }
+
+  destroyPeerOnly() {
+    this.clients.forEach((c) => { try { c.close(); } catch (_) {} });
     this.clients.clear();
     if (this.hostConn) {
       try { this.hostConn.close(); } catch (_) {}
@@ -241,6 +354,13 @@ class NetworkManager {
       try { this.peer.destroy(); } catch (_) {}
       this.peer = null;
     }
+  }
+
+  disconnect(leaveSignal = 'HOST_LEFT') {
+    if (this.isHost && this.clients.size > 0 && leaveSignal) {
+      this.broadcast({ type: leaveSignal });
+    }
+    this.destroyPeerOnly();
     this.isHost = false;
     this.roomCode = '';
     this.myId = '';
