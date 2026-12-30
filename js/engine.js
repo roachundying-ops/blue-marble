@@ -230,20 +230,21 @@ class GameEngine {
   }
 
   /* ---- 주사위 굴리기 ---- */
-  rollDice(playerId) {
+  rollDice(playerId, power = 50) {
     if (this.state.phase !== 'playing') return { ok: false };
     const current = this.getCurrentPlayer();
     if (!current || current.id !== playerId) return { ok: false, error: '내 턴이 아닙니다.' };
     if (this.state.pendingAction) return { ok: false, error: '먼저 현재 선택을 완료하세요.' };
     if (current.spaceReady) return { ok: false, error: '우주여행으로 이동할 칸을 선택하세요.' };
 
+    const safePower = Math.max(5, Math.min(100, Math.round(Number(power) || 50)));
     const d1 = Math.floor(Math.random() * 6) + 1;
     const d2 = Math.floor(Math.random() * 6) + 1;
     const isDouble = d1 === d2;
     const total = d1 + d2;
     this.state.dice = [d1, d2];
 
-    const events = [{ type: 'dice_roll', playerId, d1, d2, isDouble }];
+    const events = [{ type: 'dice_roll', playerId, d1, d2, isDouble, power: safePower }];
 
     // 무인도 처리
     if (current.islandTurns > 0) {
@@ -496,7 +497,10 @@ class GameEngine {
     const label = tile.type === 'city' && targetLevel > 0 ? ` (${getBuildingLabel(targetLevel)} 포함)` : '';
     this.addLog(`${player.name}님이 ${tile.name}${label}을 ${formatMoney(cost)}에 구매했습니다.`, 'money');
 
-    const events = [{ type: 'sound', sound: targetLevel > 0 ? 'build' : 'buy' }];
+    const events = [
+      { type: 'sound', sound: targetLevel > 0 ? 'build' : 'buy' },
+      { type: 'built', tileId: tile.id, level: targetLevel, label: targetLevel > 0 ? getBuildingLabel(targetLevel) : '땅 구매' },
+    ];
     this.advanceTurn(act.wasDouble);
     return { ok: true, events };
   }
@@ -520,7 +524,10 @@ class GameEngine {
     prop.invested += cost;
     this.addLog(`${player.name}님이 ${tile.name}에 ${getBuildingLabel(lvl)} 건설! (${formatMoney(cost)})`, 'money');
 
-    const events = [{ type: 'sound', sound: 'build' }];
+    const events = [
+      { type: 'sound', sound: 'build' },
+      { type: 'built', tileId: tile.id, level: lvl, label: `${getBuildingLabel(lvl)} 건설` },
+    ];
     this.advanceTurn(act.wasDouble);
     return { ok: true, events };
   }

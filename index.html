@@ -146,7 +146,17 @@
 
               <!-- Main Turn Action Area -->
               <div id="center-action-panel" class="center-action-panel">
-                <button id="btn-roll-dice" class="btn btn-gold btn-lg hidden">🎲 주사위 굴리기</button>
+                <div id="dice-gauge-wrap" class="dice-gauge-wrap hidden">
+                  <div class="dice-gauge-header">
+                    <span>힘 조절 게이지</span>
+                    <strong id="dice-gauge-pct">0%</strong>
+                  </div>
+                  <div class="dice-gauge-track">
+                    <div id="dice-gauge-fill" class="dice-gauge-fill"></div>
+                  </div>
+                  <div class="dice-gauge-hint">버튼(또는 Space)을 길게 눌렀다 떼세요!</div>
+                </div>
+                <button id="btn-roll-dice" class="btn btn-gold btn-lg hidden">🎲 길게 눌러 굴리기</button>
                 <button id="btn-pay-island" class="btn btn-outline btn-sm hidden">보석금 20만원 내고 탈출</button>
                 <div id="center-status-text" class="center-status-text"></div>
               </div>

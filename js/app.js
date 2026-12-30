@@ -29,9 +29,19 @@
   let unreadChat = 0;
   let diceAnimTimer = null;
   let pendingRenderTimer = null;
+  let moveAnimTimer = null;
   let isDiceRolling = false;
+  let isMoveAnimating = false;
+  let displayPos = {}; // playerId -> visually rendered tile index
   let lastModalSignature = '';
   let selectedBuildLevel = 0;
+
+  // Power gauge state
+  let isCharging = false;
+  let gaugeValue = 0;
+  let gaugeDir = 1;
+  let gaugeRaf = null;
+  let gaugeLastTs = 0;
 
   // Dice pip positions on 3x3 grid (1..9)
   const DIE_PIPS = {
@@ -192,10 +202,31 @@
     $('#btn-start-game').addEventListener('click', () => sendAction({ type: 'START_GAME' }));
     $('#btn-ready-toggle').addEventListener('click', () => sendAction({ type: 'TOGGLE_READY' }));
 
-    // Dice & Island Fine
-    $('#btn-roll-dice').addEventListener('click', () => {
-      soundFX.ensureContext();
-      sendAction({ type: 'ROLL' });
+    // Dice Power Gauge Hold-to-Roll & Island Fine
+    const rollBtn = $('#btn-roll-dice');
+    rollBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      startGaugeCharge();
+    });
+    window.addEventListener('pointerup', () => {
+      if (isCharging) releaseGaugeCharge();
+    });
+    window.addEventListener('pointercancel', () => {
+      if (isCharging) cancelGaugeCharge();
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && !e.repeat && canCurrentUserRoll()) {
+        const tag = (document.activeElement && document.activeElement.tagName) || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        e.preventDefault();
+        startGaugeCharge();
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'Space' && isCharging) {
+        e.preventDefault();
+        releaseGaugeCharge();
+      }
     });
     $('#btn-pay-island').addEventListener('click', () => sendAction({ type: 'PAY_ISLAND_FINE' }));
 
@@ -322,7 +353,11 @@
   function leaveToLobby(message) {
     if (diceAnimTimer) { clearTimeout(diceAnimTimer); diceAnimTimer = null; }
     if (pendingRenderTimer) { clearTimeout(pendingRenderTimer); pendingRenderTimer = null; }
+    if (moveAnimTimer) { clearTimeout(moveAnimTimer); moveAnimTimer = null; }
+    cancelGaugeCharge();
     isDiceRolling = false;
+    isMoveAnimating = false;
+    displayPos = {};
     net.disconnect();
     isHost = false;
     roomCode = '';
@@ -466,7 +501,7 @@
         result = engine.startGame();
         break;
       case 'ROLL':
-        result = engine.rollDice(playerId);
+        result = engine.rollDice(playerId, action.power);
         break;
       case 'BUY':
         result = engine.buyTile(playerId, action.level);
@@ -529,23 +564,26 @@
 
   /* ---- Apply State & Events ---- */
   function applyStateUpdate(events) {
-    let hasDiceRoll = false;
     let diceInfo = null;
-    const deferredEvents = [];
+    let moveInfo = null;
+    const builtEvents = [];
+    const otherEvents = [];
 
     events.forEach((ev) => {
-      if (ev.type === 'dice_roll') {
-        hasDiceRoll = true;
-        diceInfo = ev;
-      } else if (ev.type === 'sound' || ev.type === 'toast' || ev.type === 'move') {
-        deferredEvents.push(ev);
-      }
+      if (ev.type === 'dice_roll') diceInfo = ev;
+      else if (ev.type === 'move') moveInfo = ev;
+      else if (ev.type === 'built') builtEvents.push(ev);
+      else otherEvents.push(ev);
     });
 
     if (viewState.phase === 'lobby') {
       if (pendingRenderTimer) { clearTimeout(pendingRenderTimer); pendingRenderTimer = null; }
+      if (moveAnimTimer) { clearTimeout(moveAnimTimer); moveAnimTimer = null; }
+      cancelGaugeCharge();
       isDiceRolling = false;
-      deferredEvents.forEach((ev) => {
+      isMoveAnimating = false;
+      displayPos = {};
+      otherEvents.forEach((ev) => {
         if (ev.type === 'toast') showToast(ev.text);
         if (ev.type === 'sound') soundFX.play(ev.sound);
       });
@@ -559,35 +597,131 @@
     $('#lobby-view').classList.add('hidden');
     $('#game-view').classList.remove('hidden');
 
-    if (hasDiceRoll && diceInfo) {
-      // 주사위 굴리는 동안에는 결과 모달/말 이동을 잠시 미뤄서 주사위를 충분히 보게 함
+    // Sync displayPos for brand-new players (initial start / mid-game join)
+    viewState.players.forEach((p) => {
+      if (typeof displayPos[p.id] !== 'number') {
+        displayPos[p.id] = moveInfo && moveInfo.playerId === p.id ? moveInfo.from : p.pos;
+      }
+    });
+
+    // If a dice roll happened, animate gauge flash -> dice tumble -> step-by-step hop -> THEN renderGame/modals!
+    if (diceInfo) {
       if (pendingRenderTimer) clearTimeout(pendingRenderTimer);
+      if (moveAnimTimer) clearTimeout(moveAnimTimer);
+      cancelGaugeCharge();
       $('#btn-roll-dice').classList.add('hidden');
       $('#btn-pay-island').classList.add('hidden');
       $('#modal-backdrop').classList.add('hidden');
-      $('#center-status-text').textContent = '주사위가 구르는 중...';
+      $('#dice-gauge-wrap').classList.remove('hidden');
+      updateGaugeDOM(diceInfo.power || 50);
+      $('#center-status-text').textContent = `파워 ${diceInfo.power || 50}%로 주사위 굴리는 중...`;
 
-      animateDiceRoll(diceInfo.d1, diceInfo.d2, diceInfo.isDouble, () => {
-        deferredEvents.forEach((ev) => {
-          if (ev.type === 'sound') soundFX.play(ev.sound);
-          else if (ev.type === 'toast') showToast(ev.text);
-          else if (ev.type === 'move') soundFX.play('step');
-        });
-        pendingRenderTimer = setTimeout(() => {
-          pendingRenderTimer = null;
-          renderGame();
-        }, 320);
+      animateDiceRoll(diceInfo.d1, diceInfo.d2, diceInfo.isDouble, diceInfo.power || 50, () => {
+        if (moveInfo) {
+          animateTokenMove(moveInfo, () => {
+            finishDeferredEvents(otherEvents, builtEvents);
+          });
+        } else {
+          finishDeferredEvents(otherEvents, builtEvents);
+        }
       });
       return;
     }
 
-    deferredEvents.forEach((ev) => {
+    // Non-dice move (우주여행, 황금열쇠 이동, 무인도 강제이동 등)
+    if (moveInfo) {
+      if (pendingRenderTimer) clearTimeout(pendingRenderTimer);
+      if (moveAnimTimer) clearTimeout(moveAnimTimer);
+      $('#modal-backdrop').classList.add('hidden');
+      animateTokenMove(moveInfo, () => {
+        finishDeferredEvents(otherEvents, builtEvents);
+      });
+      return;
+    }
+
+    finishDeferredEvents(otherEvents, builtEvents);
+  }
+
+  function finishDeferredEvents(otherEvents, builtEvents) {
+    // 모든 displayPos를 최종 실제 위치로 맞춤
+    viewState.players.forEach((p) => { displayPos[p.id] = p.pos; });
+    otherEvents.forEach((ev) => {
       if (ev.type === 'sound') soundFX.play(ev.sound);
       else if (ev.type === 'toast') showToast(ev.text);
-      else if (ev.type === 'move') soundFX.play('step');
     });
-
     renderGame();
+    builtEvents.forEach((ev) => playBuiltAnimation(ev.tileId, ev.level, ev.label));
+  }
+
+  function animateTokenMove(moveInfo, onDone) {
+    const { playerId, from, to, steps, teleport } = moveInfo;
+    isMoveAnimating = true;
+
+    if (teleport || !steps || steps <= 0) {
+      displayPos[playerId] = to;
+      soundFX.play('step');
+      renderBoardState(false, playerId);
+      isMoveAnimating = false;
+      moveAnimTimer = setTimeout(() => {
+        moveAnimTimer = null;
+        if (typeof onDone === 'function') onDone();
+      }, 380);
+      return;
+    }
+
+    // 칸마다 한 칸씩 통통 이동!
+    let cur = from;
+    let remaining = steps;
+    displayPos[playerId] = cur;
+    $('#center-status-text').textContent = '이동 중...';
+
+    const hop = () => {
+      if (remaining <= 0) {
+        isMoveAnimating = false;
+        // 최종 도착한 칸에서 잠깐 멈춘 뒤 구매/이벤트 결정창 표시!
+        moveAnimTimer = setTimeout(() => {
+          moveAnimTimer = null;
+          if (typeof onDone === 'function') onDone();
+        }, 360);
+        return;
+      }
+      cur = (cur + 1) % BM_CONSTANTS.BOARD_SIZE;
+      remaining -= 1;
+      displayPos[playerId] = cur;
+      soundFX.play('step');
+      renderBoardState(false, playerId);
+      if (cur === 0 && remaining > 0) {
+        showToast('출발지 통과! +월급 20만원');
+      }
+      moveAnimTimer = setTimeout(hop, 210);
+    };
+
+    moveAnimTimer = setTimeout(hop, 160);
+  }
+
+  function playBuiltAnimation(tileId, level, label) {
+    const tileEl = $(`.tile[data-tile-id="${tileId}"]`);
+    if (!tileEl) return;
+    tileEl.classList.remove('just-built');
+    void tileEl.offsetWidth;
+    tileEl.classList.add('just-built');
+
+    const bEl = tileEl.querySelector(`[data-buildings-for="${tileId}"]`);
+    if (bEl) {
+      bEl.classList.remove('building-pop');
+      void bEl.offsetWidth;
+      bEl.classList.add('building-pop');
+    }
+
+    const callout = document.createElement('div');
+    callout.className = 'tile-build-callout';
+    callout.textContent = `${getBuildingIcons(level)} ${label || '건설 완료!'}`;
+    tileEl.appendChild(callout);
+
+    setTimeout(() => {
+      tileEl.classList.remove('just-built');
+      callout.remove();
+    }, 1550);
   }
 
   /* ---- Render Waiting Room ---- */
@@ -683,16 +817,21 @@
       ind.classList.remove('my-turn');
     }
 
-    // Center Buttons
+    // Center Buttons & Power Gauge
     const rollBtn = $('#btn-roll-dice');
+    const gaugeWrap = $('#dice-gauge-wrap');
     const payIslandBtn = $('#btn-pay-island');
     const statusText = $('#center-status-text');
 
-    const canRoll = isMyTurn && !act && !current.spaceReady;
+    const canRoll = isMyTurn && !act && !current.spaceReady && !isDiceRolling && !isMoveAnimating;
     const canPayIsland = canRoll && current.islandTurns > 0 && current.money >= BM_CONSTANTS.ISLAND_FINE;
 
     rollBtn.classList.toggle('hidden', !canRoll);
+    gaugeWrap.classList.toggle('hidden', !canRoll);
     payIslandBtn.classList.toggle('hidden', !canPayIsland);
+    if (canRoll && !isCharging) {
+      updateGaugeDOM(0);
+    }
 
     if (viewState.phase === 'ended') {
       statusText.textContent = '게임이 종료되었습니다!';
@@ -716,7 +855,7 @@
     renderPendingModal();
   }
 
-  function renderBoardState(highlightSpaceTargets) {
+  function renderBoardState(highlightSpaceTargets, hoppedPlayerId = null) {
     // Clear tokens & badges
     BM_BOARD.forEach((tile) => {
       const tileEl = $(`.tile[data-tile-id="${tile.id}"]`);
@@ -744,14 +883,16 @@
       if (tokenWrap) tokenWrap.innerHTML = '';
     });
 
-    // Place player tokens
+    // Place player tokens using visual displayPos
     const current = viewState.players[viewState.turnIndex];
     viewState.players.forEach((p) => {
       if (p.bankrupt) return;
-      const wrap = $(`[data-tokens-for="${p.pos}"]`);
+      const visualPos = typeof displayPos[p.id] === 'number' ? displayPos[p.id] : p.pos;
+      const wrap = $(`[data-tokens-for="${visualPos}"]`);
       if (!wrap) return;
       const dot = document.createElement('div');
-      dot.className = `board-token ${current && current.id === p.id ? 'active-turn' : ''}`;
+      const isHop = hoppedPlayerId === p.id;
+      dot.className = `board-token ${isHop ? 'just-moved' : (current && current.id === p.id ? 'active-turn' : '')}`;
       dot.style.background = p.color;
       dot.textContent = p.emoji;
       dot.title = p.name;
@@ -797,6 +938,66 @@
     `).join('');
   }
 
+  /* ---- Power Gauge Control ---- */
+  function canCurrentUserRoll() {
+    if (viewState.phase !== 'playing' || isDiceRolling || isMoveAnimating) return false;
+    const current = viewState.players[viewState.turnIndex];
+    return Boolean(current && current.id === myId && !viewState.pendingAction && !current.spaceReady);
+  }
+
+  function updateGaugeDOM(pct) {
+    const fill = $('#dice-gauge-fill');
+    const txt = $('#dice-gauge-pct');
+    if (fill) fill.style.width = `${Math.round(pct)}%`;
+    if (txt) txt.textContent = `${Math.round(pct)}%`;
+  }
+
+  function startGaugeCharge() {
+    if (!canCurrentUserRoll() || isCharging) return;
+    soundFX.ensureContext();
+    isCharging = true;
+    gaugeValue = 8;
+    gaugeDir = 1;
+    gaugeLastTs = performance.now();
+    $('#btn-roll-dice').classList.add('charging');
+    $('#dice-gauge-wrap').classList.remove('hidden');
+
+    const step = (now) => {
+      if (!isCharging) return;
+      const dt = Math.min(0.05, (now - gaugeLastTs) / 1000);
+      gaugeLastTs = now;
+      // 1초에 약 135% 왕복하는 경쾌한 속도
+      gaugeValue += gaugeDir * dt * 135;
+      if (gaugeValue >= 100) {
+        gaugeValue = 100;
+        gaugeDir = -1;
+      } else if (gaugeValue <= 5) {
+        gaugeValue = 5;
+        gaugeDir = 1;
+      }
+      updateGaugeDOM(gaugeValue);
+      gaugeRaf = requestAnimationFrame(step);
+    };
+    gaugeRaf = requestAnimationFrame(step);
+  }
+
+  function releaseGaugeCharge() {
+    if (!isCharging) return;
+    const power = Math.max(5, Math.min(100, Math.round(gaugeValue)));
+    cancelGaugeCharge();
+    sendAction({ type: 'ROLL', power });
+  }
+
+  function cancelGaugeCharge() {
+    isCharging = false;
+    if (gaugeRaf) {
+      cancelAnimationFrame(gaugeRaf);
+      gaugeRaf = null;
+    }
+    const btn = $('#btn-roll-dice');
+    if (btn) btn.classList.remove('charging');
+  }
+
   /* ---- Dice Rendering & Animation ---- */
   function renderDice(d1, d2) {
     drawSingleDie($('#die-1'), d1);
@@ -818,7 +1019,7 @@
     el.innerHTML = html;
   }
 
-  function animateDiceRoll(final1, final2, isDouble, onDone) {
+  function animateDiceRoll(final1, final2, isDouble, power = 50, onDone) {
     soundFX.play('dice');
     isDiceRolling = true;
     const d1El = $('#die-1');
@@ -828,15 +1029,16 @@
     d2El.classList.remove('settled');
     d1El.classList.add('rolling');
     d2El.classList.add('rolling');
-    resEl.textContent = '굴리는 중...';
+    resEl.textContent = `파워 ${power}% · 굴리는 중...`;
 
     if (diceAnimTimer) {
       clearTimeout(diceAnimTimer);
       diceAnimTimer = null;
     }
 
-    // 점점 느려지는 타이밍 (총 약 1.35초)
-    const schedule = [60, 60, 65, 70, 75, 85, 95, 110, 130, 155, 185, 220];
+    // 힘에 따라 약간 더 길고 힘차게 구름 (점점 느려지는 연출)
+    const extra = power >= 75 ? [55, 65] : power >= 40 ? [60] : [];
+    const schedule = [...extra, 60, 65, 70, 75, 85, 95, 110, 130, 155, 185, 220];
     let step = 0;
 
     const tick = () => {
