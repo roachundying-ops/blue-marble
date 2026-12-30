@@ -1,6 +1,9 @@
 /* ============================================================
    브루마블 온라인 — 호스트 권한 게임 규칙 엔진 (Pure State Machine)
-   방장(Host)만 상태를 변경하고, 모든 클라이언트에 스냅샷과 이벤트를 브로드캐스트합니다.
+   - 단계별 1턴 1건물 건설 (땅 -> 별장 -> 빌딩 -> 호텔 -> 랜드마크)
+   - 랜드마크: 각 도시 고유 랜드마크, 인수 불가
+   - 개인전 / 팀전 (레드 팀 vs 블루 팀, 팀원 땅 통행료 면제)
+   - 판돈 프리셋: 100만원 / 300만원 / 1,000만원 판
    ============================================================ */
 
 class GameEngine {
@@ -11,18 +14,35 @@ class GameEngine {
   createLobbyState() {
     return {
       phase: 'lobby', // 'lobby' | 'playing' | 'ended'
-      players: [],    // { id, name, tokenId, color, emoji, money, pos, islandTurns, escapeCards, spaceReady, bankrupt, isHost }
-      properties: {}, // tileId -> { ownerId, level (0=땅, 1=별장, 2=빌딩, 3=호텔), invested }
+      settings: {
+        mode: 'ffa',    // 'ffa' | 'team'
+        stakeKey: 's300', // 's100' | 's300' | 's1000'
+      },
+      players: [],    // { id, name, tokenId, color, emoji, money, pos, islandTurns, escapeCards, spaceReady, bankrupt, isHost, ready, team }
+      properties: {}, // tileId -> { ownerId, level (0=땅, 1=별장, 2=빌딩, 3=호텔, 4=랜드마크), invested }
       welfareFund: 0,
       turnIndex: 0,
       doublesCount: 0,
       dice: [1, 1],
-      pendingAction: null, // null | { type, playerId, ... }
+      pendingAction: null,
       turnNumber: 1,
       logs: [],
       winnerId: null,
+      winnerTeam: null,
       rankings: [],
     };
+  }
+
+  getStake() {
+    return getStakeConfig(this.state.settings && this.state.settings.stakeKey);
+  }
+
+  isTeamMode() {
+    return Boolean(this.state.settings && this.state.settings.mode === 'team');
+  }
+
+  isSameTeam(p1, p2) {
+    return this.isTeamMode() && p1 && p2 && p1.team && p1.team === p2.team;
   }
 
   addLog(text, kind = 'normal') {
@@ -48,6 +68,37 @@ class GameEngine {
     return this.state.players.filter((p) => !p.bankrupt);
   }
 
+  pickAutoTeam() {
+    const countA = this.state.players.filter((p) => !p.bankrupt && p.team === 'A').length;
+    const countB = this.state.players.filter((p) => !p.bankrupt && p.team === 'B').length;
+    return countA <= countB ? 'A' : 'B';
+  }
+
+  setSettings(playerId, { mode, stakeKey }) {
+    if (this.state.phase !== 'lobby') return { ok: false, error: '대기실에서만 설정을 바꿀 수 있습니다.' };
+    const player = this.getPlayer(playerId);
+    if (!player || !player.isHost) return { ok: false, error: '방장만 설정을 변경할 수 있습니다.' };
+
+    if (mode === 'ffa' || mode === 'team') {
+      this.state.settings.mode = mode;
+    }
+    if (stakeKey && BM_STAKES[stakeKey]) {
+      this.state.settings.stakeKey = stakeKey;
+    }
+    return { ok: true, events: [] };
+  }
+
+  changeTeam(playerId, teamId) {
+    if (this.state.phase !== 'lobby') return { ok: false };
+    if (teamId !== 'A' && teamId !== 'B') return { ok: false };
+    const player = this.getPlayer(playerId);
+    if (!player) return { ok: false };
+    if (player.team === teamId) return { ok: true };
+    player.team = teamId;
+    const team = BM_TEAMS[teamId];
+    return { ok: true, events: [{ type: 'toast', text: `${player.name}님이 ${team.emoji} ${team.name}으로 이동했습니다.` }] };
+  }
+
   addPlayer({ id, name, tokenId, isHost = false }) {
     if (this.state.phase === 'ended') return { ok: false, error: '이미 종료된 방입니다.' };
     if (this.getPlayer(id)) return { ok: true, midGame: false };
@@ -69,6 +120,7 @@ class GameEngine {
       reassigned = true;
     }
 
+    const stake = this.getStake();
     const isMidGame = this.state.phase === 'playing';
     const newPlayer = {
       id,
@@ -76,20 +128,22 @@ class GameEngine {
       tokenId: chosen.id,
       color: chosen.color,
       emoji: chosen.emoji,
-      money: BM_CONSTANTS.START_MONEY,
+      money: stake.startMoney,
       pos: 0,
+      laps: 0,
       islandTurns: 0,
       escapeCards: 0,
       spaceReady: false,
       bankrupt: false,
       isHost,
       ready: isHost,
+      team: this.pickAutoTeam(),
     };
 
     this.state.players.push(newPlayer);
 
     if (isMidGame) {
-      this.addLog(`${newPlayer.name}님이 게임 중간에 참여했습니다! (출발 자금 ${formatMoney(BM_CONSTANTS.START_MONEY)})`, 'key');
+      this.addLog(`${newPlayer.name}님이 게임 중간에 참여했습니다! (출발 자금 ${formatMoney(stake.startMoney)})`, 'key');
     }
 
     return { ok: true, midGame: isMidGame, reassigned, assignedToken: chosen };
@@ -139,7 +193,6 @@ class GameEngine {
       return;
     }
 
-    // 게임 중 퇴장 -> 파산 처리 & 부동산 회수
     const player = this.state.players[idx];
     if (!player.bankrupt) {
       player.bankrupt = true;
@@ -172,6 +225,14 @@ class GameEngine {
     if (this.state.phase === 'lobby' && !this.areAllGuestsReady()) {
       return { ok: false, error: '모든 참가자가 준비를 완료해야 시작할 수 있습니다.' };
     }
+    if (this.isTeamMode()) {
+      const teamsAlive = new Set(this.state.players.map((p) => p.team));
+      if (teamsAlive.size < 2) {
+        return { ok: false, error: '팀전을 시작하려면 레드 팀과 블루 팀에 각각 1명 이상 있어야 합니다.' };
+      }
+    }
+
+    const stake = this.getStake();
     this.state.phase = 'playing';
     this.state.properties = {};
     this.state.welfareFund = 0;
@@ -180,19 +241,23 @@ class GameEngine {
     this.state.turnNumber = 1;
     this.state.pendingAction = null;
     this.state.winnerId = null;
+    this.state.winnerTeam = null;
     this.state.rankings = [];
     this.state.logs = [];
     this.state.players.forEach((p) => {
-      p.money = BM_CONSTANTS.START_MONEY;
+      p.money = stake.startMoney;
       p.pos = 0;
+      p.laps = 0;
       p.islandTurns = 0;
       p.escapeCards = 0;
       p.spaceReady = false;
       p.bankrupt = false;
       p.ready = p.isHost;
     });
-    this.addLog(`게임 시작! 출발 자금 ${formatMoney(BM_CONSTANTS.START_MONEY)}이 지급되었습니다.`, 'money');
-    return { ok: true, events: [{ type: 'toast', text: '게임이 시작되었습니다!' }] };
+
+    const modeLabel = this.isTeamMode() ? '팀전' : '개인전';
+    this.addLog(`${modeLabel} · ${stake.label} 시작! 출발 자금 ${formatMoney(stake.startMoney)}이 지급되었습니다.`, 'money');
+    return { ok: true, events: [{ type: 'toast', text: `${modeLabel} (${stake.label}) 시작!` }] };
   }
 
   /* ---- 턴 진행 ---- */
@@ -218,7 +283,7 @@ class GameEngine {
 
   calcTotalAssets(player) {
     let assets = player.money;
-    for (const [tileId, prop] of Object.entries(this.state.properties)) {
+    for (const [, prop] of Object.entries(this.state.properties)) {
       if (prop.ownerId === player.id) {
         assets += Math.round(prop.invested * BM_CONSTANTS.SELL_RATIO);
       }
@@ -227,8 +292,42 @@ class GameEngine {
   }
 
   checkWinner() {
+    if (this.state.phase !== 'playing') return false;
     const alive = this.getActivePlayers();
-    if (alive.length <= 1 && this.state.phase === 'playing') {
+
+    // 팀전 승리 판정: 한 팀만 남았을 때
+    if (this.isTeamMode()) {
+      const aliveTeams = new Set(alive.map((p) => p.team));
+      if (aliveTeams.size <= 1) {
+        const winTeam = [...aliveTeams][0] || 'A';
+        this.state.phase = 'ended';
+        this.state.pendingAction = null;
+        this.state.winnerTeam = winTeam;
+        const ranked = [...this.state.players].sort((a, b) => {
+          const aWin = a.team === winTeam ? 0 : 1;
+          const bWin = b.team === winTeam ? 0 : 1;
+          if (aWin !== bWin) return aWin - bWin;
+          if (a.bankrupt !== b.bankrupt) return a.bankrupt ? 1 : -1;
+          return this.calcTotalAssets(b) - this.calcTotalAssets(a);
+        });
+        this.state.rankings = ranked.map((p) => ({
+          id: p.id,
+          name: p.name,
+          emoji: p.emoji,
+          color: p.color,
+          team: p.team,
+          bankrupt: p.bankrupt,
+          assets: this.calcTotalAssets(p),
+        }));
+        this.state.winnerId = ranked[0] ? ranked[0].id : null;
+        this.addLog(`🏆 ${BM_TEAMS[winTeam].emoji} ${BM_TEAMS[winTeam].name}이 최종 승리했습니다!`, 'key');
+        return true;
+      }
+      return false;
+    }
+
+    // 개인전 승리 판정
+    if (alive.length <= 1) {
       this.state.phase = 'ended';
       this.state.pendingAction = null;
       const ranked = [...this.state.players].sort((a, b) => {
@@ -240,6 +339,7 @@ class GameEngine {
         name: p.name,
         emoji: p.emoji,
         color: p.color,
+        team: p.team,
         bankrupt: p.bankrupt,
         assets: this.calcTotalAssets(p),
       }));
@@ -268,6 +368,7 @@ class GameEngine {
     this.state.dice = [d1, d2];
 
     const events = [{ type: 'dice_roll', playerId, d1, d2, isDouble, power: safePower }];
+    const stake = this.getStake();
 
     // 무인도 처리
     if (current.islandTurns > 0) {
@@ -294,7 +395,7 @@ class GameEngine {
       }
     }
 
-    // 연속 더블 체크 (3번 연속이면 무인도!)
+    // 3연속 더블 -> 무인도
     if (isDouble) {
       this.state.doublesCount += 1;
       if (this.state.doublesCount >= 3) {
@@ -314,7 +415,6 @@ class GameEngine {
       this.state.doublesCount = 0;
     }
 
-    // 이동 처리
     const from = current.pos;
     const to = (from + total) % BM_CONSTANTS.BOARD_SIZE;
     const passedStart = from + total >= BM_CONSTANTS.BOARD_SIZE;
@@ -324,13 +424,13 @@ class GameEngine {
     events.push({ type: 'move', playerId, from, to, steps: total, isDouble });
 
     if (passedStart) {
-      current.money += BM_CONSTANTS.SALARY;
-      this.addLog(`${current.name}님이 출발지를 지나 월급 ${formatMoney(BM_CONSTANTS.SALARY)}을 받았습니다.`, 'money');
+      current.laps = (current.laps || 0) + 1;
+      current.money += stake.salary;
+      this.addLog(`${current.name}님이 출발지를 지나 월급 ${formatMoney(stake.salary)}을 받았습니다. (${current.laps}바퀴째)`, 'money');
       events.push({ type: 'sound', sound: 'money' });
-      events.push({ type: 'toast', text: `${current.name}님 월급 +${formatMoney(BM_CONSTANTS.SALARY)}` });
+      events.push({ type: 'toast', text: `${current.name}님 ${current.laps}바퀴 완주! +${formatMoney(stake.salary)}` });
     }
 
-    // 칸 도착 처리
     this.resolveLanding(current, isDouble, events);
     return { ok: true, events };
   }
@@ -338,6 +438,7 @@ class GameEngine {
   /* ---- 칸 도착 효과 ---- */
   resolveLanding(player, wasDouble, events) {
     const tile = BM_BOARD[player.pos];
+    const stake = this.getStake();
 
     switch (tile.type) {
       case 'start':
@@ -368,7 +469,7 @@ class GameEngine {
         return;
 
       case 'fund':
-        this.chargeToFund(player, BM_CONSTANTS.WELFARE_DONATION, '사회복지기금 기부', wasDouble, events);
+        this.chargeToFund(player, stake.welfareDonation, '사회복지기금 기부', wasDouble, events);
         return;
 
       case 'space':
@@ -383,7 +484,11 @@ class GameEngine {
         return;
 
       case 'key': {
-        const card = BM_GOLDEN_KEYS[Math.floor(Math.random() * BM_GOLDEN_KEYS.length)];
+        const raw = BM_GOLDEN_KEYS[Math.floor(Math.random() * BM_GOLDEN_KEYS.length)];
+        const card = { ...raw };
+        if (typeof raw.amount === 'number') {
+          card.amount = getScaledValue(raw.amount, this.state.settings.stakeKey);
+        }
         this.state.pendingAction = {
           type: 'golden_key',
           playerId: player.id,
@@ -399,7 +504,6 @@ class GameEngine {
       case 'city': {
         const prop = this.state.properties[tile.id];
         if (!prop) {
-          // 빈 땅 구매 제안
           this.state.pendingAction = {
             type: 'buy_tile',
             playerId: player.id,
@@ -409,23 +513,33 @@ class GameEngine {
           return;
         }
         if (prop.ownerId === player.id) {
-          // 내 땅: 도시면 추가 건설 제안
-          if (tile.type === 'city' && prop.level < 3) {
+          // 내 땅: 1턴에 1단계씩 건설 (별장 -> 빌딩 -> 호텔 -> 랜드마크)
+          if (tile.type === 'city' && prop.level < 4) {
             this.state.pendingAction = {
               type: 'upgrade_tile',
               playerId: player.id,
               tileId: tile.id,
+              nextLevel: prop.level + 1,
               wasDouble,
             };
             return;
           }
-          this.addLog(`${player.name}님이 소유한 ${tile.name}에 도착했습니다.`);
+          this.addLog(`${player.name}님이 소유한 ${tile.name}${prop.level >= 4 ? ` (${tile.landmark.name})` : ''}에 도착했습니다.`);
           this.advanceTurn(wasDouble);
           return;
         }
-        // 남의 땅: 통행료 지불
+
         const owner = this.getPlayer(prop.ownerId);
-        const toll = tile.type === 'tourist' ? tile.toll[0] : tile.toll[prop.level];
+        // 팀원 땅: 통행료 면제!
+        if (this.isSameTeam(player, owner)) {
+          this.addLog(`팀원 ${owner.name}님의 ${tile.name}에 도착! 통행료가 면제됩니다.`, 'money');
+          events.push({ type: 'toast', text: `팀원 ${owner.name}님의 땅 — 통행료 면제!` });
+          this.advanceTurn(wasDouble);
+          return;
+        }
+
+        const eco = getTileEconomy(tile, this.state.settings.stakeKey);
+        const toll = tile.type === 'tourist' ? eco.toll[0] : eco.toll[prop.level];
         this.chargePlayer(player, owner, toll, tile, wasDouble, events);
         return;
       }
@@ -468,10 +582,10 @@ class GameEngine {
       events.push({ type: 'sound', sound: 'pay' });
       events.push({ type: 'toast', text: `통행료 ${formatMoney(toll)} 지불` });
 
-      // 도시 인수 기회 제안 (관광지 제외)
       const prop = this.state.properties[tile.id];
       const takeoverCost = Math.round(prop.invested * BM_CONSTANTS.TAKEOVER_MULTIPLIER);
-      if (tile.type === 'city' && payer.money >= takeoverCost) {
+      // 호텔(level 3)·랜드마크(level 4) 및 관광지는 인수 불가!
+      if (tile.type === 'city' && prop.level < 3 && payer.money >= takeoverCost) {
         this.state.pendingAction = {
           type: 'takeover',
           playerId: payer.id,
@@ -498,59 +612,65 @@ class GameEngine {
     }
   }
 
-  /* ---- 플레이어 액션 ---- */
-  buyTile(playerId, level = 0) {
+  /* ---- 플레이어 액션 (1턴 1단계 구매/건설) ---- */
+  buyTile(playerId) {
     const act = this.state.pendingAction;
     if (!act || act.type !== 'buy_tile' || act.playerId !== playerId) return { ok: false };
     const player = this.getPlayer(playerId);
     const tile = BM_BOARD[act.tileId];
-    const targetLevel = tile.type === 'city' ? Math.max(0, Math.min(3, Number(level) || 0)) : 0;
-
-    let cost = tile.price;
-    if (tile.type === 'city') {
-      if (targetLevel >= 1) cost += tile.build.villa;
-      if (targetLevel >= 2) cost += tile.build.building;
-      if (targetLevel >= 3) cost += tile.build.hotel;
-    }
+    const eco = getTileEconomy(tile, this.state.settings.stakeKey);
+    const cost = eco.price;
 
     if (player.money < cost) return { ok: false, error: '보유 자금이 부족합니다.' };
 
     player.money -= cost;
-    this.state.properties[tile.id] = { ownerId: player.id, level: targetLevel, invested: cost };
-    const label = tile.type === 'city' && targetLevel > 0 ? ` (${getBuildingLabel(targetLevel)} 포함)` : '';
-    this.addLog(`${player.name}님이 ${tile.name}${label}을 ${formatMoney(cost)}에 구매했습니다.`, 'money');
+    this.state.properties[tile.id] = { ownerId: player.id, level: 0, invested: cost };
+    this.addLog(`${player.name}님이 ${tile.name} 땅을 ${formatMoney(cost)}에 구매했습니다.`, 'money');
 
     const events = [
-      { type: 'sound', sound: targetLevel > 0 ? 'build' : 'buy' },
-      { type: 'built', tileId: tile.id, level: targetLevel, label: targetLevel > 0 ? getBuildingLabel(targetLevel) : '땅 구매' },
+      { type: 'sound', sound: 'buy' },
+      { type: 'built', tileId: tile.id, level: 0, label: '땅 구매' },
     ];
     this.advanceTurn(act.wasDouble);
     return { ok: true, events };
   }
 
-  upgradeTile(playerId, targetLevel) {
+  upgradeTile(playerId) {
     const act = this.state.pendingAction;
     if (!act || act.type !== 'upgrade_tile' || act.playerId !== playerId) return { ok: false };
     const player = this.getPlayer(playerId);
     const tile = BM_BOARD[act.tileId];
     const prop = this.state.properties[tile.id];
-    const lvl = Math.max(prop.level + 1, Math.min(3, Number(targetLevel) || prop.level + 1));
+    if (!prop || prop.level >= 4) return { ok: false };
 
-    let cost = 0;
-    if (prop.level < 1 && lvl >= 1) cost += tile.build.villa;
-    if (prop.level < 2 && lvl >= 2) cost += tile.build.building;
-    if (prop.level < 3 && lvl >= 3) cost += tile.build.hotel;
-
+    const nextLevel = prop.level + 1;
+    // 호텔(level 3) 이상은 최소 1바퀴 완주 후 건설 가능!
+    if (nextLevel >= 3 && (player.laps || 0) < 1) {
+      return { ok: false, error: '출발지를 한 바퀴 완주해야 호텔을 지을 수 있습니다.' };
+    }
+    const cost = getNextBuildCost(tile, prop.level, this.state.settings.stakeKey);
     if (player.money < cost) return { ok: false, error: '건설 비용이 부족합니다.' };
+
     player.money -= cost;
-    prop.level = lvl;
+    prop.level = nextLevel;
     prop.invested += cost;
-    this.addLog(`${player.name}님이 ${tile.name}에 ${getBuildingLabel(lvl)} 건설! (${formatMoney(cost)})`, 'money');
+
+    const label = getBuildingLabel(nextLevel, tile);
+    const isLandmark = nextLevel === 4;
+    this.addLog(
+      isLandmark
+        ? `🏛️ ${player.name}님이 ${tile.name}에 랜드마크 [${label}]을(를) 완공했습니다! (${formatMoney(cost)})`
+        : `${player.name}님이 ${tile.name}에 ${label} 건설! (${formatMoney(cost)})`,
+      isLandmark ? 'key' : 'money'
+    );
 
     const events = [
-      { type: 'sound', sound: 'build' },
-      { type: 'built', tileId: tile.id, level: lvl, label: `${getBuildingLabel(lvl)} 건설` },
+      { type: 'sound', sound: isLandmark ? 'win' : 'build' },
+      { type: 'built', tileId: tile.id, level: nextLevel, label: isLandmark ? `${label} 완공!` : `${label} 건설` },
     ];
+    if (isLandmark) {
+      events.push({ type: 'toast', text: `🏛️ ${tile.name} 랜드마크 [${label}] 완공! (인수 불가)` });
+    }
     this.advanceTurn(act.wasDouble);
     return { ok: true, events };
   }
@@ -562,7 +682,8 @@ class GameEngine {
     const owner = this.getPlayer(act.ownerId);
     const tile = BM_BOARD[act.tileId];
     const prop = this.state.properties[tile.id];
-    if (!prop || player.money < act.cost) return { ok: false, error: '인수 자금이 부족합니다.' };
+    if (!prop || prop.level >= 3) return { ok: false, error: '호텔·랜드마크는 인수할 수 없습니다.' };
+    if (player.money < act.cost) return { ok: false, error: '인수 자금이 부족합니다.' };
 
     player.money -= act.cost;
     if (owner && !owner.bankrupt) owner.money += act.cost;
@@ -588,14 +709,15 @@ class GameEngine {
 
   payIslandFine(playerId) {
     const current = this.getCurrentPlayer();
+    const stake = this.getStake();
     if (!current || current.id !== playerId || current.islandTurns <= 0) return { ok: false };
     if (this.state.pendingAction) return { ok: false };
-    if (current.money < BM_CONSTANTS.ISLAND_FINE) return { ok: false, error: '보석금이 부족합니다.' };
+    if (current.money < stake.islandFine) return { ok: false, error: '보석금이 부족합니다.' };
 
-    current.money -= BM_CONSTANTS.ISLAND_FINE;
-    this.state.welfareFund += BM_CONSTANTS.ISLAND_FINE;
+    current.money -= stake.islandFine;
+    this.state.welfareFund += stake.islandFine;
     current.islandTurns = 0;
-    this.addLog(`${current.name}님이 보석금 ${formatMoney(BM_CONSTANTS.ISLAND_FINE)}을 내고 무인도를 탈출했습니다!`, 'key');
+    this.addLog(`${current.name}님이 보석금 ${formatMoney(stake.islandFine)}을 내고 무인도를 탈출했습니다!`, 'key');
     return {
       ok: true,
       events: [
@@ -614,6 +736,7 @@ class GameEngine {
       return { ok: false, error: '다른 칸을 선택하세요.' };
     }
 
+    const stake = this.getStake();
     const from = player.pos;
     player.spaceReady = false;
     player.pos = target;
@@ -623,8 +746,9 @@ class GameEngine {
 
     this.addLog(`🚀 ${player.name}님이 우주여행으로 ${BM_BOARD[target].name}(으)로 이동했습니다!`, 'key');
     if (passedStart) {
-      player.money += BM_CONSTANTS.SALARY;
-      this.addLog(`${player.name}님이 출발지를 지나 월급 ${formatMoney(BM_CONSTANTS.SALARY)} 수령!`, 'money');
+      player.laps = (player.laps || 0) + 1;
+      player.money += stake.salary;
+      this.addLog(`${player.name}님이 출발지를 지나 월급 ${formatMoney(stake.salary)} 수령! (${player.laps}바퀴째)`, 'money');
     }
     this.resolveLanding(player, false, events);
     return { ok: true, events };
@@ -636,12 +760,14 @@ class GameEngine {
     const player = this.getPlayer(playerId);
     const card = act.card;
     const wasDouble = act.wasDouble;
+    const stake = this.getStake();
     this.state.pendingAction = null;
     const events = [];
 
     switch (card.effect) {
       case 'gain':
         player.money += card.amount;
+        this.addLog(`${player.name}님이 ${card.title}로 ${formatMoney(card.amount)}을 받았습니다.`, 'money');
         events.push({ type: 'sound', sound: 'money' });
         events.push({ type: 'toast', text: `${player.name}님 +${formatMoney(card.amount)}` });
         this.advanceTurn(wasDouble);
@@ -654,7 +780,7 @@ class GameEngine {
       case 'birthday': {
         let collected = 0;
         for (const other of this.state.players) {
-          if (other.id !== player.id && !other.bankrupt) {
+          if (other.id !== player.id && !other.bankrupt && !this.isSameTeam(player, other)) {
             const pay = Math.min(other.money, card.amount);
             other.money -= pay;
             collected += pay;
@@ -692,8 +818,9 @@ class GameEngine {
         player.pos = target;
         events.push({ type: 'move', playerId, from, to: target, steps: 0, teleport: true });
         if (passedStart) {
-          player.money += BM_CONSTANTS.SALARY;
-          this.addLog(`${player.name}님이 월급 ${formatMoney(BM_CONSTANTS.SALARY)}을 받았습니다.`, 'money');
+          player.laps = (player.laps || 0) + 1;
+          player.money += stake.salary;
+          this.addLog(`${player.name}님이 월급 ${formatMoney(stake.salary)}을 받았습니다. (${player.laps}바퀴째)`, 'money');
         }
         this.resolveLanding(player, wasDouble, events);
         break;
@@ -753,7 +880,6 @@ class GameEngine {
     if (!act || act.type !== 'debt' || act.playerId !== playerId) return { ok: false };
     const player = this.getPlayer(playerId);
 
-    // 남은 현금은 채권자/기금에 이전
     if (act.toFund) {
       this.state.welfareFund += player.money;
     } else {

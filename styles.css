@@ -155,6 +155,28 @@ button:disabled {
   background: rgba(0, 0, 0, 0.06);
 }
 
+.btn-leave {
+  border: 1.5px solid #d29a95;
+  color: #96231c;
+  background: #fff5f4;
+}
+
+.btn-leave:hover:not(:disabled) {
+  background: #fce4e2;
+  border-color: var(--crimson);
+}
+
+.btn-exit-light {
+  border: 1.5px solid rgba(255, 210, 205, 0.65);
+  color: #ffe3df;
+  background: rgba(184, 50, 42, 0.32);
+}
+
+.btn-exit-light:hover:not(:disabled) {
+  background: rgba(184, 50, 42, 0.6);
+  color: #fff;
+}
+
 .icon-btn {
   width: 34px;
   height: 34px;
@@ -362,6 +384,90 @@ input[type="text"]:focus {
   border: 1px solid #e1d4bd;
   border-radius: var(--radius-sm);
 }
+
+/* Room Settings (Mode / Stake / Team) */
+.room-settings-panel {
+  background: #f6efe0;
+  border: 1.5px solid #dfd1b7;
+  border-radius: var(--radius-md);
+  padding: 11px 13px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.setting-label {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+  min-width: 68px;
+}
+
+.segmented-group {
+  display: flex;
+  gap: 6px;
+  flex: 1;
+  min-width: 210px;
+}
+
+.seg-btn {
+  flex: 1;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--ink-muted);
+  background: #fff;
+  border: 1.5px solid #d7c9b0;
+  white-space: nowrap;
+}
+
+.seg-btn:hover:not(:disabled) {
+  border-color: var(--gold);
+}
+
+.seg-btn.active {
+  background: var(--felt-mid);
+  color: var(--gold-bright);
+  border-color: var(--felt-deep);
+}
+
+.seg-btn.team-a.active {
+  background: #c0392b;
+  color: #fff;
+  border-color: #922b21;
+}
+
+.seg-btn.team-b.active {
+  background: #2471a3;
+  color: #fff;
+  border-color: #1a5276;
+}
+
+.seg-btn:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.team-chip {
+  font-size: 0.65rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: #fff;
+}
+
+.team-chip.team-A { background: #c0392b; }
+.team-chip.team-B { background: #2471a3; }
 
 .lobby-actions-grid {
   display: grid;
@@ -883,6 +989,24 @@ input[type="text"]:focus {
   z-index: 7;
   box-shadow: 0 0 0 3px var(--gold-bright), 0 8px 22px rgba(242, 201, 107, 0.65);
   transition: box-shadow 0.25s ease;
+}
+
+.tile.is-landmark {
+  background: linear-gradient(180deg, #fff9e3 0%, #f7e4a3 100%);
+  border: 2px solid var(--gold);
+  box-shadow: inset 0 0 12px rgba(217, 164, 65, 0.35);
+}
+
+.landmark-tag {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #7c5200;
+  background: #fff3c2;
+  border: 1px solid var(--gold);
+  padding: 2px 8px;
+  border-radius: 999px;
+  display: inline-block;
+  margin-bottom: 6px;
 }
 
 .tile-build-callout {
