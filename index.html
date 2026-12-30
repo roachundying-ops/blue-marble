@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Playfair+Display:wght@700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=2026.12.30.10" />
+  <link rel="stylesheet" href="styles.css?v=2026.12.30.12" />
   <!-- PeerJS for zero-server WebRTC P2P online multiplayer -->
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
 </head>
@@ -153,6 +153,11 @@
         </div>
       </header>
 
+      <!-- Player Money / Status Strip (Always visible above board) -->
+      <section id="player-strip" class="player-strip" aria-label="플레이어 자산 현황">
+        <div id="player-list" class="player-strip-list"></div>
+      </section>
+
       <!-- Main Layout -->
       <main class="game-layout">
         <!-- Board Container -->
@@ -207,45 +212,25 @@
           </div>
         </div>
 
-        <!-- Side Panel -->
+        <!-- Side Panel: Chat Only (+ quick log toggle) -->
         <aside class="game-sidebar">
-          <!-- Mobile Tab Switcher -->
-          <div class="sidebar-tabs">
-            <button class="sidebar-tab active" data-tab="players">플레이어</button>
-            <button class="sidebar-tab" data-tab="chat">채팅 <span id="chat-unread-badge" class="unread-badge hidden">0</span></button>
-            <button class="sidebar-tab" data-tab="log">기록</button>
+          <div class="sidebar-header">
+            <span class="sidebar-title">💬 실시간 채팅</span>
+            <button id="btn-toggle-log" class="btn btn-outline btn-xs" type="button">게임 기록</button>
           </div>
 
-          <!-- Players Panel -->
-          <div id="panel-players" class="sidebar-panel active">
-            <div id="player-list" class="player-list"></div>
-
-            <!-- Quick Emoji Reaction Bar -->
-            <div class="emoji-bar-card">
-              <div class="mini-label">감정 표현</div>
-              <div id="emoji-bar" class="emoji-bar">
-                <button class="emoji-btn" data-emoji="👏" title="박수">👏</button>
-                <button class="emoji-btn" data-emoji="😂" title="웃음">😂</button>
-                <button class="emoji-btn" data-emoji="😱" title="놀람">😱</button>
-                <button class="emoji-btn" data-emoji="😭" title="눈물">😭</button>
-                <button class="emoji-btn" data-emoji="🔥" title="불타오름">🔥</button>
-                <button class="emoji-btn" data-emoji="🎉" title="축하">🎉</button>
-                <button class="emoji-btn" data-emoji="💸" title="돈날림">💸</button>
-                <button class="emoji-btn" data-emoji="🙏" title="제발">🙏</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Chat Panel -->
-          <div id="panel-chat" class="sidebar-panel">
+          <!-- Chat Panel (Always visible by default) -->
+          <div id="panel-chat" class="sidebar-panel active">
             <div id="chat-messages" class="chat-messages"></div>
-            <div class="chat-quick-emojis">
-              <button class="emoji-btn sm" data-emoji="👏">👏</button>
-              <button class="emoji-btn sm" data-emoji="😂">😂</button>
-              <button class="emoji-btn sm" data-emoji="😱">😱</button>
-              <button class="emoji-btn sm" data-emoji="😭">😭</button>
-              <button class="emoji-btn sm" data-emoji="🔥">🔥</button>
-              <button class="emoji-btn sm" data-emoji="💸">💸</button>
+            <div id="emoji-bar" class="emoji-bar compact">
+              <button class="emoji-btn" data-emoji="👏" title="박수">👏</button>
+              <button class="emoji-btn" data-emoji="😂" title="웃음">😂</button>
+              <button class="emoji-btn" data-emoji="😱" title="놀람">😱</button>
+              <button class="emoji-btn" data-emoji="😭" title="눈물">😭</button>
+              <button class="emoji-btn" data-emoji="🔥" title="불타오름">🔥</button>
+              <button class="emoji-btn" data-emoji="🎉" title="축하">🎉</button>
+              <button class="emoji-btn" data-emoji="💸" title="돈날림">💸</button>
+              <button class="emoji-btn" data-emoji="🙏" title="제발">🙏</button>
             </div>
             <div class="chat-input-row">
               <input id="chat-input" type="text" maxlength="100" placeholder="메시지 입력 후 Enter..." autocomplete="off" />
@@ -253,7 +238,7 @@
             </div>
           </div>
 
-          <!-- Log Panel -->
+          <!-- Optional Log Drawer Panel -->
           <div id="panel-log" class="sidebar-panel">
             <div id="game-log" class="game-log"></div>
           </div>
@@ -281,11 +266,11 @@
   </div>
 
   <!-- Scripts (bump ?v= when deploying updates) -->
-  <script>window.BM_APP_VERSION = '2026.12.30.10';</script>
-  <script src="js/data.js?v=2026.12.30.10" defer></script>
-  <script src="js/audio.js?v=2026.12.30.10" defer></script>
-  <script src="js/engine.js?v=2026.12.30.10" defer></script>
-  <script src="js/net.js?v=2026.12.30.10" defer></script>
-  <script src="js/app.js?v=2026.12.30.10" defer></script>
+  <script>window.BM_APP_VERSION = '2026.12.30.12';</script>
+  <script src="js/data.js?v=2026.12.30.12" defer></script>
+  <script src="js/audio.js?v=2026.12.30.12" defer></script>
+  <script src="js/engine.js?v=2026.12.30.12" defer></script>
+  <script src="js/net.js?v=2026.12.30.12" defer></script>
+  <script src="js/app.js?v=2026.12.30.12" defer></script>
 </body>
 </html>

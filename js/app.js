@@ -25,7 +25,7 @@
   let isHost = false;
   let roomCode = '';
   let selectedTokenId = BM_TOKENS[0].id;
-  let activeTab = 'players';
+  let activeTab = 'chat';
   let unreadChat = 0;
   let diceAnimTimer = null;
   let pendingRenderTimer = null;
@@ -273,10 +273,17 @@
       if (e.target.id === 'tile-info-backdrop') $('#tile-info-backdrop').classList.add('hidden');
     });
 
-    // Sidebar Tabs
-    $$('.sidebar-tab').forEach((tab) => {
-      tab.addEventListener('click', () => switchTab(tab.dataset.tab));
-    });
+    // Chat / Log Toggle
+    const toggleLogBtn = $('#btn-toggle-log');
+    if (toggleLogBtn) {
+      toggleLogBtn.addEventListener('click', () => {
+        const nextTab = activeTab === 'chat' ? 'log' : 'chat';
+        activeTab = nextTab;
+        $('#panel-chat').classList.toggle('active', nextTab === 'chat');
+        $('#panel-log').classList.toggle('active', nextTab === 'log');
+        toggleLogBtn.textContent = nextTab === 'log' ? '💬 채팅 보기' : '게임 기록';
+      });
+    }
 
     // Chat (Lobby & Game)
     $('#btn-waiting-chat-send').addEventListener('click', () => sendChatFrom('#waiting-chat-input'));
@@ -1012,18 +1019,23 @@
       const ownerBadge = tileEl.querySelector(`[data-owner-for="${tile.id}"]`);
       const buildingsEl = tileEl.querySelector(`[data-buildings-for="${tile.id}"]`);
 
+      const ownerColor = prop
+        ? (() => {
+            const owner = viewState.players.find((p) => p.id === prop.ownerId);
+            return owner ? (isTeam && BM_TEAMS[owner.team] ? BM_TEAMS[owner.team].color : owner.color) : '';
+          })()
+        : '';
+
+      tileEl.classList.toggle('has-owner', Boolean(ownerColor));
+      tileEl.style.setProperty('--owner-color', ownerColor || 'transparent');
+
       if (ownerBadge) {
-        if (prop) {
-          const owner = viewState.players.find((p) => p.id === prop.ownerId);
-          ownerBadge.style.background = owner
-            ? (isTeam && BM_TEAMS[owner.team] ? BM_TEAMS[owner.team].color : owner.color)
-            : 'transparent';
-        } else {
-          ownerBadge.style.background = 'transparent';
-        }
+        ownerBadge.style.background = ownerColor || 'transparent';
       }
       if (buildingsEl) {
-        buildingsEl.textContent = prop ? getBuildingIcons(prop.level, tile) : '';
+        const iconText = prop ? getBuildingIcons(prop.level, tile) : '';
+        buildingsEl.textContent = iconText;
+        buildingsEl.classList.toggle('has-building', Boolean(iconText));
         buildingsEl.title = prop ? getBuildingLabel(prop.level, tile) : '';
       }
 
@@ -1046,7 +1058,9 @@
       if (!wrap) return;
       const dot = document.createElement('div');
       const isHop = hoppedPlayerId === p.id;
-      dot.className = `board-token ${isHop ? 'just-moved' : (current && current.id === p.id ? 'active-turn' : '')}`;
+      const isMe = p.id === myId;
+      const isActive = current && current.id === p.id;
+      dot.className = `board-token ${isMe ? 'is-me' : ''} ${isHop ? 'just-moved' : (isActive ? 'active-turn' : '')}`;
       dot.style.background = p.color;
       if (isTeam && BM_TEAMS[p.team]) {
         dot.style.borderColor = BM_TEAMS[p.team].color;
@@ -1701,12 +1715,6 @@
 
     if (!data.system) {
       soundFX.play('chat');
-      if (viewState.phase !== 'lobby' && activeTab !== 'chat') {
-        unreadChat += 1;
-        const badge = $('#chat-unread-badge');
-        badge.textContent = unreadChat;
-        badge.classList.remove('hidden');
-      }
     }
   }
 
