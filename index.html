@@ -6,271 +6,1379 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <title>브루마블 온라인 — 클래식 세계여행 보드게임</title>
-  <meta name="description" content="GitHub Pages에서 바로 즐기는 PeerJS P2P 온라인 실시간 브루마블 보드게임" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Playfair+Display:wght@700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=2026.12.30.16" />
-  <!-- PeerJS for zero-server WebRTC P2P online multiplayer -->
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+  <title>ROYAL CLUB — 친구 전용 무료 보드게임 라운지</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.min.css" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=20261231u" />
 </head>
 <body>
-  <div id="app" class="app-shell">
-
-    <!-- ==================== LOBBY VIEW ==================== -->
-    <section id="lobby-view" class="lobby-view">
-      <div class="lobby-table-bg"></div>
-      <div class="lobby-card">
-        <header class="lobby-header">
-          <div class="brand-badge">CLASSIC EDITION · ONLINE</div>
-          <h1 class="brand-title">브루마블 <span>온라인</span></h1>
-          <p class="brand-subtitle">서버 없이 친구와 방 코드로 바로 즐기는 실시간 세계여행 보드게임</p>
-        </header>
-
-        <!-- Step 1: Profile & Create/Join -->
-        <div id="lobby-entry" class="lobby-body">
-          <div class="field-group">
-            <label for="player-name-input">닉네임</label>
-            <input id="player-name-input" type="text" maxlength="10" placeholder="예: 서울부자" autocomplete="off" />
-          </div>
-
-          <div class="field-group">
-            <label>말(토큰) 선택</label>
-            <div id="token-picker" class="token-picker">
-              <!-- Populated by app.js -->
-            </div>
-          </div>
-
-          <div class="lobby-actions-grid">
-            <div class="action-box create-box">
-              <h3>새 게임 만들기</h3>
-              <p>방장이 되어 초대 코드를 발급합니다.</p>
-              <button id="btn-create-room" class="btn btn-gold btn-lg btn-block">방 만들기</button>
-            </div>
-
-            <div class="action-box join-box">
-              <h3>친구 방 입장</h3>
-              <div class="join-input-row">
-                <input id="room-code-input" type="text" maxlength="6" placeholder="방 코드 6자리" autocomplete="off" />
-                <button id="btn-join-room" class="btn btn-emerald btn-lg">입장</button>
-              </div>
-              <p class="hint-text">초대 링크로 들어오면 코드가 자동 입력됩니다.</p>
-            </div>
-          </div>
-
-          <div id="lobby-status" class="status-banner hidden" role="status"></div>
-        </div>
-
-        <!-- Step 2: Waiting Room -->
-        <div id="lobby-waiting" class="lobby-body hidden">
-          <div class="room-code-panel">
-            <div>
-              <span class="room-code-label">방 코드</span>
-              <div id="display-room-code" class="room-code-value">------</div>
-            </div>
-            <div class="room-code-buttons">
-              <button id="btn-copy-code" class="btn btn-outline btn-sm">코드 복사</button>
-              <button id="btn-copy-link" class="btn btn-gold btn-sm">초대 링크 복사</button>
-              <button id="btn-leave-room-top" class="btn btn-exit-light btn-sm">나가기</button>
-            </div>
-          </div>
-
-          <div class="room-settings-panel">
-            <div class="setting-row">
-              <span class="setting-label">게임 모드</span>
-              <div id="mode-selector" class="segmented-group">
-                <button type="button" class="seg-btn active" data-mode="ffa">개인전</button>
-                <button type="button" class="seg-btn" data-mode="team">팀전 (레드 vs 블루)</button>
-              </div>
-            </div>
-            <div class="setting-row">
-              <span class="setting-label">판돈 설정</span>
-              <div id="stake-selector" class="segmented-group">
-                <button type="button" class="seg-btn" data-stake="s100">100만원 판</button>
-                <button type="button" class="seg-btn active" data-stake="s300">300만원 판</button>
-                <button type="button" class="seg-btn" data-stake="s1000">1,000만원 판</button>
-              </div>
-            </div>
-            <div id="team-switch-row" class="setting-row hidden">
-              <span class="setting-label">내 팀 선택</span>
-              <div id="team-selector" class="segmented-group">
-                <button type="button" class="seg-btn team-a" data-team="A">🔴 레드 팀</button>
-                <button type="button" class="seg-btn team-b" data-team="B">🔵 블루 팀</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="waiting-players-section">
-            <div class="section-head">
-              <h3>참가자 (<span id="waiting-count">0</span>/4)</h3>
-              <span id="connection-pill" class="conn-pill online">연결됨</span>
-            </div>
-            <div id="waiting-player-list" class="waiting-player-list"></div>
-            <div class="waiting-token-section">
-              <div class="mini-label">내 말(토큰) 변경 — 중복 선택 불가</div>
-              <div id="waiting-token-picker" class="token-picker compact"></div>
-            </div>
-          </div>
-
-          <div class="waiting-chat-section">
-            <div id="waiting-chat-messages" class="mini-chat-log"></div>
-            <div class="chat-input-row">
-              <input id="waiting-chat-input" type="text" maxlength="80" placeholder="인사 메시지를 남겨보세요..." autocomplete="off" />
-              <button id="btn-waiting-chat-send" class="btn btn-emerald btn-sm">전송</button>
-            </div>
-          </div>
-
-          <div class="waiting-footer">
-            <button id="btn-leave-room" class="btn btn-leave">← 방 나가기</button>
-            <div class="waiting-start-wrap">
-              <span id="waiting-host-hint" class="hint-text">최소 2명이 모이면 시작할 수 있습니다.</span>
-              <button id="btn-ready-toggle" class="btn btn-emerald btn-lg hidden">준비</button>
-              <button id="btn-start-game" class="btn btn-gold btn-lg hidden" disabled>게임 시작</button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== GAME VIEW ==================== -->
-    <section id="game-view" class="game-view hidden">
-      <!-- Top Bar -->
-      <header class="game-topbar">
-        <div class="topbar-left">
-          <span class="topbar-brand">브루마블</span>
-          <span class="topbar-room">방 코드: <strong id="game-room-code">------</strong></span>
-          <button id="btn-game-copy-link" class="btn btn-outline btn-xs">링크 복사</button>
-        </div>
-        <div class="topbar-center">
-          <div id="turn-indicator" class="turn-indicator">게임 준비 중...</div>
-          <div id="turn-timer-badge" class="turn-timer-badge hidden">⏱ 25초</div>
-        </div>
-        <div class="topbar-right">
-          <button id="btn-toggle-sound" class="icon-btn" title="효과음 켜기/끄기" aria-label="효과음">🔊</button>
-          <button id="btn-show-rules" class="icon-btn" title="게임 규칙" aria-label="규칙">❓</button>
-          <button id="btn-exit-game" class="btn btn-exit-light btn-xs">나가기</button>
-        </div>
-      </header>
-
-      <!-- Player Money / Status Strip (Always visible above board) -->
-      <section id="player-strip" class="player-strip" aria-label="플레이어 자산 현황">
-        <div id="player-list" class="player-strip-list"></div>
-      </section>
-
-      <!-- Main Layout -->
-      <main class="game-layout">
-        <!-- Board Container -->
-        <div class="board-stage">
-          <div id="board" class="board" aria-label="브루마블 보드판">
-            <!-- Tiles 0..31 rendered by app.js -->
-
-            <!-- Inner Center Felt Area -->
-            <div class="board-center">
-              <div class="center-emblem">
-                <div class="center-logo-sub">BLUE MARBLE</div>
-                <div class="center-logo">브루마블</div>
-                <div class="center-fund-box">
-                  <span class="fund-label">사회복지기금</span>
-                  <span id="welfare-fund-amount" class="fund-value">0만원</span>
-                </div>
-              </div>
-
-              <!-- Dice Area -->
-              <div class="dice-arena">
-                <div id="die-1" class="die" data-value="1"></div>
-                <div id="die-2" class="die" data-value="1"></div>
-              </div>
-              <div id="dice-result-text" class="dice-result-text"></div>
-
-              <!-- Main Turn Action Area -->
-              <div id="center-action-panel" class="center-action-panel">
-                <div id="dice-gauge-wrap" class="dice-gauge-wrap hidden">
-                  <div class="dice-gauge-header">
-                    <span>힘 조절 게이지</span>
-                    <strong id="dice-gauge-pct">0%</strong>
-                  </div>
-                  <div class="dice-gauge-track">
-                    <div id="dice-gauge-fill" class="dice-gauge-fill"></div>
-                  </div>
-                  <div class="dice-gauge-hint">버튼(또는 Space)을 길게 눌렀다 떼세요!</div>
-                </div>
-                <button id="btn-roll-dice" class="btn btn-gold btn-lg hidden">🎲 길게 눌러 굴리기</button>
-                <button id="btn-pay-island" class="btn btn-outline btn-sm hidden">보석금 20만원 내고 탈출</button>
-                <div id="center-status-text" class="center-status-text"></div>
-              </div>
-
-              <!-- Mini Floating Deck Indicators -->
-              <div class="deck-decor">
-                <div class="card-stack golden-stack" title="황금열쇠">🔑<span>황금열쇠</span></div>
-                <div class="card-stack deed-stack" title="부동산 증서">📜<span>세계여행</span></div>
-              </div>
-            </div>
-
-            <!-- Floating Emoji Reactions Layer -->
-            <div id="emoji-burst-layer" class="emoji-burst-layer"></div>
-          </div>
-        </div>
-
-        <!-- Side Panel: Chat Only (+ quick log toggle) -->
-        <aside class="game-sidebar">
-          <div class="sidebar-header">
-            <span class="sidebar-title">💬 실시간 채팅</span>
-            <button id="btn-toggle-log" class="btn btn-outline btn-xs" type="button">게임 기록</button>
-          </div>
-
-          <!-- Chat Panel (Always visible by default) -->
-          <div id="panel-chat" class="sidebar-panel active">
-            <div id="chat-messages" class="chat-messages"></div>
-            <div id="emoji-bar" class="emoji-bar compact">
-              <button class="emoji-btn" data-emoji="👏" title="박수">👏</button>
-              <button class="emoji-btn" data-emoji="😂" title="웃음">😂</button>
-              <button class="emoji-btn" data-emoji="😱" title="놀람">😱</button>
-              <button class="emoji-btn" data-emoji="😭" title="눈물">😭</button>
-              <button class="emoji-btn" data-emoji="🔥" title="불타오름">🔥</button>
-              <button class="emoji-btn" data-emoji="🎉" title="축하">🎉</button>
-              <button class="emoji-btn" data-emoji="💸" title="돈날림">💸</button>
-              <button class="emoji-btn" data-emoji="🙏" title="제발">🙏</button>
-            </div>
-            <div class="chat-input-row">
-              <input id="chat-input" type="text" maxlength="100" placeholder="메시지 입력 후 Enter..." autocomplete="off" />
-              <button id="btn-chat-send" class="btn btn-emerald btn-sm">전송</button>
-            </div>
-          </div>
-
-          <!-- Optional Log Drawer Panel -->
-          <div id="panel-log" class="sidebar-panel">
-            <div id="game-log" class="game-log"></div>
-          </div>
-        </aside>
-      </main>
-    </section>
-
-    <!-- ==================== MODALS ==================== -->
-    <div id="modal-backdrop" class="modal-backdrop hidden">
-      <div id="modal-card" class="modal-card" role="dialog" aria-modal="true">
-        <div id="modal-content"></div>
-      </div>
-    </div>
-
-    <!-- Tile Info Popover Modal -->
-    <div id="tile-info-backdrop" class="modal-backdrop hidden">
-      <div class="modal-card tile-info-card" role="dialog" aria-modal="true">
-        <button id="btn-close-tile-info" class="modal-close-btn" aria-label="닫기">✕</button>
-        <div id="tile-info-content"></div>
-      </div>
-    </div>
-
-    <!-- Toast Container -->
-    <div id="toast-container" class="toast-container"></div>
+  <!-- 전체화면 축하 이펙트 캔버스 & 빅윈 배너 -->
+  <canvas id="confettiCanvas"></canvas>
+  <div id="bigWinBanner" class="big-win-banner hidden">
+    <div id="bigWinTitle" class="big-win-title">BIG WIN</div>
+    <div id="bigWinSub" class="big-win-sub">+0 칩</div>
   </div>
 
-  <!-- Scripts (bump ?v= when deploying updates) -->
-  <script>window.BM_APP_VERSION = '2026.12.30.16';</script>
-  <script src="js/data.js?v=2026.12.30.16" defer></script>
-  <script src="js/audio.js?v=2026.12.30.16" defer></script>
-  <script src="js/engine.js?v=2026.12.30.16" defer></script>
-  <script src="js/net.js?v=2026.12.30.16" defer></script>
-  <script src="js/app.js?v=2026.12.30.16" defer></script>
+  <!-- 전체 공유 잭팟 축하 오버레이 (일반 BIG WIN과 별도 연출) -->
+  <div id="jackpotOverlay" class="jackpot-overlay hidden" role="alertdialog" aria-live="assertive">
+    <div class="jp-rays"></div>
+    <div class="jp-card">
+      <div class="jp-ribbon">🚨 GLOBAL 777 JACKPOT 🚨</div>
+      <div class="jp-title">JACKPOT!</div>
+      <div class="jp-winner" id="jpOverlayWinner">👑 VIP님이 독식했습니다!</div>
+      <div class="jp-amount" id="jpOverlayAmount">+0 칩</div>
+      <div class="jp-ko" id="jpOverlayKo"></div>
+      <div class="jp-reset-note">전체 공유 잭팟 풀이 0 칩으로 초기화되었습니다</div>
+      <div class="jp-close-hint">화면을 클릭하면 닫힙니다</div>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <!-- 상단 바 -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+            <path d="M12 2.2c-.3 0-.6.13-.8.36C8.5 5.6 4.5 9.1 4.5 13.1c0 2.55 2 4.55 4.45 4.55 1.15 0 2.05-.42 2.55-1.08-.12 1.8-.65 3.15-1.75 4.2-.22.21-.07.58.23.58h4.04c.3 0 .45-.37.23-.58-1.1-1.05-1.63-2.4-1.75-4.2.5.66 1.4 1.08 2.55 1.08 2.45 0 4.45-2 4.45-4.55 0-4-4-7.5-6.7-10.54a1.07 1.07 0 0 0-.8-.36z"/>
+          </svg>
+        </span>
+        <div>
+          <div class="brand-title-row">
+            <h1>ROYAL CLUB</h1>
+            <span class="top1-crown hidden" id="top1OwnerBadge" title="현재 실시간 1위">👑 OWNER</span>
+          </div>
+          <div class="brand-sub">
+            <span class="badge-free">가상 칩 · 환전 불가</span>
+            <span class="mode-badge" id="modeBadge">오프라인 모드</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="jackpot-ticker" title="전체 유저 합산 777 슬롯 공유 잭팟 (당첨 시 0 칩 초기화)">
+        <span class="jp-label">JACKPOT</span>
+        <strong id="jackpotDisplay">0</strong>
+      </div>
+
+      <div class="top-stats">
+        <span class="vip-badge" id="vipBadge">브론즈</span>
+        <div class="chip-pill" title="보유 가상 칩">
+          <span class="chip-dot"></span>
+          <strong id="chipsDisplay">10,000</strong>
+        </div>
+        <button class="icon-btn" id="wardrobeBtn" title="캐릭터 옷장 / 꾸미기">👕</button>
+        <button class="icon-btn" id="rulesBtn" title="게임 규칙 및 조작법">?</button>
+        <button class="icon-btn" id="themeBtn" title="화면 밝기 (라이트/다크) 전환">☀️</button>
+        <button class="icon-btn" id="soundBtn" title="효과음 켜기/끄기">🔊</button>
+        <button class="icon-btn" id="settingsBtn" title="닉네임 및 멀티플레이 방 설정">⚙️</button>
+      </div>
+    </header>
+
+    <!-- 1월 1일 새해 세뱃돈 이벤트 배너 (KST 1/1 접속자 1인 1회 랜덤 수령) -->
+    <div class="newyear-banner hidden" id="newYearBanner">
+      <span>🎊 <strong>1월 1일 새해 복 많이 받으세요!</strong> 오늘 접속자 전원 1인 1회 랜덤 세뱃돈 (<b>100만 ~ 최대 3조</b>)</span>
+      <button type="button" class="gold-btn ny-claim-btn" id="newYearClaimBtn">🧧 세뱃돈 뽑기</button>
+    </div>
+
+    <!-- 게임 카테고리 필터 & 탭 -->
+    <div class="game-cat-bar" id="gameCatBar">
+      <button type="button" class="gcat-btn active" data-cat="all">전체</button>
+      <button type="button" class="gcat-btn" data-cat="card">🃏 카드</button>
+      <button type="button" class="gcat-btn" data-cat="table">🎲 테이블</button>
+      <button type="button" class="gcat-btn" data-cat="mini">⚡ 미니</button>
+      <button type="button" class="gcat-btn vip-cat" data-cat="vip">👑 VIP 전용</button>
+      <button type="button" class="gcat-btn" data-cat="plaza">🚉 광장</button>
+    </div>
+    <nav class="game-tabs" id="gameTabsNav">
+      <button class="gtab-btn active" data-game="lobby" data-cat="always">로비</button>
+      <button class="gtab-btn" data-game="baccarat" data-cat="card">바카라</button>
+      <button class="gtab-btn" data-game="blackjack" data-cat="card">블랙잭</button>
+      <button class="gtab-btn" data-game="poker" data-cat="card">포커</button>
+      <button class="gtab-btn" data-game="holdem" data-cat="card">홀덤</button>
+      <button class="gtab-btn" data-game="roulette" data-cat="table">룰렛</button>
+      <button class="gtab-btn" data-game="sicbo" data-cat="table">식보</button>
+      <button class="gtab-btn" data-game="horse" data-cat="table">경마</button>
+      <button class="gtab-btn" data-game="slots" data-cat="mini">슬롯</button>
+      <button class="gtab-btn" data-game="plinko" data-cat="mini">플링코</button>
+      <button class="gtab-btn" data-game="hilo" data-cat="mini">하이로우</button>
+      <button class="gtab-btn vip-tab" data-game="vipwheel" data-cat="vip">👑 VVIP 룸</button>
+      <button class="gtab-btn" data-game="seoul" data-cat="plaza">🚉 서울역</button>
+    </nav>
+
+    <!-- 메인 레이아웃 -->
+    <main class="main-grid">
+      <!-- 왼쪽: 2D 보드게임 로비 + 게임 테이블 오버레이 -->
+      <div class="stage-wrapper">
+        <section class="lobby-view" id="lobbyView">
+          <canvas id="lobbyCanvas"></canvas>
+          <div class="lobby-hud">WASD · 방향키 · 바닥 클릭으로 이동 · 테이블 클릭 또는 E키 입장</div>
+          <div class="lounge-pill hidden" id="loungeBonusPill">VIP 라운지 휴식 중</div>
+          <button type="button" class="interact-btn hidden" id="interactBtn"></button>
+        </section>
+
+        <section class="felt-card hidden" id="gameOverlay">
+          <div class="table-topbar">
+            <div class="table-title-group">
+              <span class="table-title" id="activeTableTitle">바카라</span>
+              <span class="table-occ-pill" id="tableOccupancy">1명 입장</span>
+            </div>
+            <div class="table-top-actions">
+              <button type="button" class="leave-btn" id="tableRulesBtn">? 규칙</button>
+              <button type="button" class="leave-btn" id="leaveTableBtn">← 로비로 나가기 (ESC)</button>
+            </div>
+          </div>
+          <!-- 1. 바카라 -->
+          <div class="game-panel active" id="game-baccarat">
+          <div class="table-arena bac-arena">
+            <div class="hand-zone">
+              <div class="hand-header">
+                <span class="role-label player">PLAYER</span>
+                <span class="hand-score" id="bacPlayerScore">-</span>
+              </div>
+              <div class="card-row" id="bacPlayerCards"></div>
+            </div>
+
+            <div class="vs-divider">VS</div>
+
+            <div class="hand-zone">
+              <div class="hand-header">
+                <span class="role-label banker">BANKER</span>
+                <span class="hand-score" id="bacBankerScore">-</span>
+              </div>
+              <div class="card-row" id="bacBankerCards"></div>
+            </div>
+          </div>
+
+          <div class="result-strip" id="bacResult">칩을 선택하고 구역에 베팅하세요</div>
+
+          <div class="bac-zones">
+            <button class="bac-zone z-player" data-bet="player">
+              <span class="z-title">PLAYER</span>
+              <span class="z-odds">2.00x</span>
+              <span class="z-amount" id="bacBetPlayer">0</span>
+            </button>
+            <button class="bac-zone z-tie" data-bet="tie">
+              <span class="z-title">TIE</span>
+              <span class="z-odds">9.00x</span>
+              <span class="z-amount" id="bacBetTie">0</span>
+            </button>
+            <button class="bac-zone z-banker" data-bet="banker">
+              <span class="z-title">BANKER</span>
+              <span class="z-odds">1.95x</span>
+              <span class="z-amount" id="bacBetBanker">0</span>
+            </button>
+          </div>
+
+          <div class="roadmap-wrap">
+            <div class="roadmap-label">출목표 (BEAD PLATE)</div>
+            <div class="roadmap" id="bacRoadmap"></div>
+          </div>
+
+          <div class="action-row">
+            <button class="sec-btn" id="bacClearBtn">초기화</button>
+            <button class="sec-btn" id="bacRebetBtn">재베팅</button>
+            <button class="gold-btn" id="bacDealBtn">딜 시작</button>
+          </div>
+        </div>
+
+        <!-- 2. 블랙잭 -->
+        <div class="game-panel" id="game-blackjack">
+          <div class="table-arena bj-arena">
+            <div class="hand-zone">
+              <div class="hand-header">
+                <span class="role-label banker">DEALER</span>
+                <span class="hand-score" id="bjDealerScore">-</span>
+              </div>
+              <div class="card-row" id="bjDealerCards"></div>
+            </div>
+
+            <div class="hand-zone">
+              <div class="hand-header">
+                <span class="role-label player">PLAYER</span>
+                <span class="hand-score" id="bjPlayerScore">-</span>
+              </div>
+              <div class="card-row" id="bjPlayerCards"></div>
+            </div>
+          </div>
+
+          <div class="result-strip" id="bjStatus">칩을 선택하고 베팅 영역을 클릭하세요</div>
+
+          <button class="bj-bet-circle" id="bjBetZone">
+            <span class="z-title">BET</span>
+            <strong id="bjBetDisplay">0</strong>
+            <span class="z-sub">클릭하여 칩 올리기 · BJ 2.5x</span>
+          </button>
+
+          <div class="action-row bj-actions">
+            <button class="sec-btn" id="bjClearBtn">초기화</button>
+            <button class="gold-btn" id="bjDealBtn">딜 시작</button>
+            <button class="act-btn hit hidden" id="bjHitBtn">HIT</button>
+            <button class="act-btn stand hidden" id="bjStandBtn">STAND</button>
+            <button class="act-btn double hidden" id="bjDoubleBtn">DOUBLE</button>
+          </div>
+        </div>
+
+        <!-- 3. 유러피안 룰렛 -->
+        <div class="game-panel" id="game-roulette">
+          <div class="roulette-top">
+            <div class="wheel-wrap">
+              <canvas id="rouletteCanvas"></canvas>
+              <div class="wheel-pointer">▼</div>
+            </div>
+            <div class="roulette-side">
+              <div class="r-history-label">최근 당첨 번호</div>
+              <div class="roulette-history" id="rouletteHistory"></div>
+              <div class="result-strip compact" id="rouletteResult">베팅 구역에 칩을 올려주세요</div>
+            </div>
+          </div>
+
+          <div class="roulette-board" id="rouletteBoard">
+            <button class="r-zone r-zero" data-zone="zero">
+              <span class="rz-name">0</span>
+              <span class="rz-odds">36x</span>
+              <span class="zone-bet hidden" id="rz-zero">0</span>
+            </button>
+            <div class="r-grid">
+              <button class="r-zone r-red" data-zone="red"><span class="rz-name">RED</span><span class="rz-odds">2x</span><span class="zone-bet hidden" id="rz-red">0</span></button>
+              <button class="r-zone r-black" data-zone="black"><span class="rz-name">BLACK</span><span class="rz-odds">2x</span><span class="zone-bet hidden" id="rz-black">0</span></button>
+              <button class="r-zone" data-zone="even"><span class="rz-name">EVEN</span><span class="rz-odds">2x</span><span class="zone-bet hidden" id="rz-even">0</span></button>
+              <button class="r-zone" data-zone="odd"><span class="rz-name">ODD</span><span class="rz-odds">2x</span><span class="zone-bet hidden" id="rz-odd">0</span></button>
+              <button class="r-zone" data-zone="low"><span class="rz-name">1–18</span><span class="rz-odds">2x</span><span class="zone-bet hidden" id="rz-low">0</span></button>
+              <button class="r-zone" data-zone="high"><span class="rz-name">19–36</span><span class="rz-odds">2x</span><span class="zone-bet hidden" id="rz-high">0</span></button>
+              <button class="r-zone" data-zone="d1"><span class="rz-name">1st 12</span><span class="rz-odds">3x</span><span class="zone-bet hidden" id="rz-d1">0</span></button>
+              <button class="r-zone" data-zone="d2"><span class="rz-name">2nd 12</span><span class="rz-odds">3x</span><span class="zone-bet hidden" id="rz-d2">0</span></button>
+              <button class="r-zone" data-zone="d3"><span class="rz-name">3rd 12</span><span class="rz-odds">3x</span><span class="zone-bet hidden" id="rz-d3">0</span></button>
+            </div>
+          </div>
+
+          <div class="action-row">
+            <button class="sec-btn" id="rClearBtn">초기화</button>
+            <button class="sec-btn" id="rRebetBtn">재베팅</button>
+            <button class="gold-btn" id="rSpinBtn">SPIN</button>
+          </div>
+        </div>
+
+        <!-- 4. 777 VIP 슬롯 -->
+        <div class="game-panel" id="game-slots">
+          <div class="slot-machine">
+            <div class="slot-header">VIP 777 SLOTS</div>
+            <div class="reel-frame">
+              <div class="payline"></div>
+              <div class="reel" id="reel0"><div class="reel-symbol">7️⃣</div></div>
+              <div class="reel" id="reel1"><div class="reel-symbol">7️⃣</div></div>
+              <div class="reel" id="reel2"><div class="reel-symbol">7️⃣</div></div>
+            </div>
+            <div class="result-strip" id="slotResult">스핀을 눌러 대박을 노려보세요!</div>
+          </div>
+
+          <div class="paytable">
+            <span class="pt-jp">7️⃣7️⃣7️⃣ JACKPOT</span>
+            <span>👑 30x</span>
+            <span>💎 15x</span>
+            <span>🔔 8x</span>
+            <span>🍋 5x</span>
+            <span>🍒 3x</span>
+            <span>🍒🍒 1.5x</span>
+          </div>
+
+          <div class="slot-controls">
+            <div class="slot-bet-wrap">
+              <label for="slotBetSelect">1회 베팅 칩</label>
+              <select id="slotBetSelect">
+                <option value="100">100</option>
+                <option value="500" selected>500</option>
+                <option value="1000">1,000</option>
+                <option value="5000">5,000</option>
+                <option value="10000">10,000</option>
+              </select>
+            </div>
+            <button class="sec-btn" id="slotAutoBtn">AUTO SPIN (잠수): OFF</button>
+            <button class="gold-btn" id="slotSpinBtn">SPIN</button>
+          </div>
+        </div>
+
+        <!-- 5. 경마 (Royal Derby) -->
+        <div class="game-panel" id="game-horse">
+          <div class="horse-top">
+            <span class="horse-round" id="horseRound">DERBY #1</span>
+            <div class="horse-history" id="horseHistory"></div>
+          </div>
+
+          <div class="result-strip" id="horseStatus">출주마에 칩을 올리고 출발 버튼을 누르세요!</div>
+
+          <div class="horse-track" id="horseTrack"></div>
+
+          <div class="horse-bet-grid" id="horseBetGrid"></div>
+
+          <div class="action-row">
+            <button class="sec-btn" id="hClearBtn">초기화</button>
+            <button class="sec-btn" id="hRebetBtn">재베팅</button>
+            <button class="gold-btn" id="hStartBtn">출발! (RACE)</button>
+          </div>
+        </div>
+
+        <!-- 6. 식보 (Sic Bo · 주사위 3개) -->
+        <div class="game-panel" id="game-sicbo">
+          <div class="sicbo-top">
+            <span class="sb-sum-badge" id="sbSumBadge">합계 -</span>
+            <div class="sicbo-history" id="sicboHistory"></div>
+          </div>
+
+          <div class="sicbo-arena">
+            <div class="sb-die" id="sbDie0">⚀</div>
+            <div class="sb-die" id="sbDie1">⚂</div>
+            <div class="sb-die" id="sbDie2">⚄</div>
+          </div>
+
+          <div class="result-strip" id="sbResult">원하는 구역에 칩을 올리고 주사위를 굴리세요!</div>
+
+          <div class="sicbo-board">
+            <button type="button" class="sb-zone z-small" data-zone="small">
+              <span class="sbz-name">SMALL (4–10)</span>
+              <span class="sbz-odds">2x</span>
+              <span class="zone-bet hidden" id="sbz-small">0</span>
+            </button>
+            <button type="button" class="sb-zone z-big" data-zone="big">
+              <span class="sbz-name">BIG (11–17)</span>
+              <span class="sbz-odds">2x</span>
+              <span class="zone-bet hidden" id="sbz-big">0</span>
+            </button>
+            <button type="button" class="sb-zone" data-zone="odd">
+              <span class="sbz-name">ODD (홀)</span>
+              <span class="sbz-odds">2x</span>
+              <span class="zone-bet hidden" id="sbz-odd">0</span>
+            </button>
+            <button type="button" class="sb-zone" data-zone="even">
+              <span class="sbz-name">EVEN (짝)</span>
+              <span class="sbz-odds">2x</span>
+              <span class="zone-bet hidden" id="sbz-even">0</span>
+            </button>
+            <button type="button" class="sb-zone" data-zone="mid">
+              <span class="sbz-name">합계 9–12</span>
+              <span class="sbz-odds">2.0x</span>
+              <span class="zone-bet hidden" id="sbz-mid">0</span>
+            </button>
+            <button type="button" class="sb-zone z-gold" data-zone="triple">
+              <span class="sbz-name">트리플 (전체)</span>
+              <span class="sbz-odds">30x</span>
+              <span class="zone-bet hidden" id="sbz-triple">0</span>
+            </button>
+            <button type="button" class="sb-zone z-gold" data-zone="sum417">
+              <span class="sbz-name">합계 4 / 17</span>
+              <span class="sbz-odds">35x</span>
+              <span class="zone-bet hidden" id="sbz-sum417">0</span>
+            </button>
+            <button type="button" class="sb-zone z-jackpot" data-zone="triple6">
+              <span class="sbz-name">6-6-6 트리플</span>
+              <span class="sbz-odds">200x</span>
+              <span class="zone-bet hidden" id="sbz-triple6">0</span>
+            </button>
+          </div>
+
+          <div class="action-row">
+            <button class="sec-btn" id="sbClearBtn">초기화</button>
+            <button class="sec-btn" id="sbRebetBtn">재베팅</button>
+            <button class="gold-btn" id="sbRollBtn">주사위 굴리기</button>
+          </div>
+        </div>
+
+        <!-- 7. 플링코 (Plinko) -->
+        <div class="game-panel" id="game-plinko">
+          <div class="plinko-top">
+            <div class="plinko-risk" id="plinkoRisk">
+              <button type="button" class="pk-risk-btn" data-risk="low">Low</button>
+              <button type="button" class="pk-risk-btn active" data-risk="med">Medium</button>
+              <button type="button" class="pk-risk-btn" data-risk="high">High (29x)</button>
+            </div>
+            <div class="plinko-history" id="plinkoHistory"></div>
+          </div>
+
+          <div class="plinko-box">
+            <canvas id="plinkoCanvas"></canvas>
+          </div>
+
+          <div class="result-strip" id="plinkoResult">위험도와 칩을 고르고 DROP BALL을 누르세요! (연속 투하 가능)</div>
+
+          <div class="action-row">
+            <button type="button" class="sec-btn" id="plinkoAutoBtn">연속 투하: OFF</button>
+            <button type="button" class="gold-btn" id="plinkoDropBtn">DROP BALL</button>
+          </div>
+        </div>
+
+        <!-- 8. 하이로우 (Hi-Lo) -->
+        <div class="game-panel" id="game-hilo">
+          <div class="hilo-top">
+            <div class="hilo-stat"><span>누적 배율</span><strong id="hlMult">1.00x</strong></div>
+            <div class="hilo-stat"><span>연승</span><strong id="hlStreak">0연승</strong></div>
+            <div class="hilo-stat"><span>정산 예정</span><strong id="hlPayout">0</strong></div>
+          </div>
+
+          <div class="table-arena hilo-arena">
+            <div class="hilo-history" id="hlHistory"></div>
+            <div class="hilo-cur-card" id="hlCardBox"></div>
+          </div>
+
+          <div class="result-strip" id="hlStatus">칩을 고르고 시작 버튼을 누르세요! (A=가장 낮음 · K=가장 높음)</div>
+
+          <div class="hilo-bet-row">
+            <button type="button" class="sec-btn" id="hlStartBtn">베팅 후 시작</button>
+            <button type="button" class="act-btn hit hidden" id="hlHighBtn">▲ HIGH (<span id="hlHighOdds">-</span>)</button>
+            <button type="button" class="act-btn stand hidden" id="hlLowBtn">▼ LOW (<span id="hlLowOdds">-</span>)</button>
+            <button type="button" class="gold-btn hidden" id="hlCashBtn">정산하기</button>
+          </div>
+        </div>
+
+        <!-- 9. 비디오 포커 (Jacks or Better) -->
+        <div class="game-panel" id="game-poker">
+          <div class="vp-paytable" id="vpPaytable">
+            <span>로열 <b>250x</b></span>
+            <span>스티플 <b>50x</b></span>
+            <span>포카드 <b>25x</b></span>
+            <span>풀하우스 <b>9x</b></span>
+            <span>플러시 <b>6x</b></span>
+            <span>스트레이트 <b>4x</b></span>
+            <span>트리플 <b>3x</b></span>
+            <span>투페어 <b>2x</b></span>
+            <span>J+ 원페어 <b>1x</b></span>
+          </div>
+
+          <div class="table-arena vp-arena">
+            <div class="vp-hand" id="vpHand"></div>
+          </div>
+
+          <div class="result-strip" id="vpStatus">칩을 선택하고 베팅 영역을 눌러 딜을 시작하세요!</div>
+
+          <div class="action-row">
+            <button type="button" class="sec-btn" id="vpBetClearBtn">초기화</button>
+            <button type="button" class="sec-btn" id="vpBetAddBtn">칩 올리기 (<span id="vpBetDisplay">0</span>)</button>
+            <button type="button" class="gold-btn" id="vpActionBtn">딜 시작</button>
+          </div>
+        </div>
+
+        <!-- 10. 텍사스 홀덤 (1v1 딜러 대전 + 친구랑 실시간 멀티) -->
+        <div class="game-panel" id="game-holdem">
+          <div class="hd-mode-bar">
+            <button type="button" class="hd-mode-btn active" id="hdModeSoloBtn">1:1 딜러 대전</button>
+            <button type="button" class="hd-mode-btn" id="hdModeMultiBtn">친구랑 대전 (2~6명)</button>
+          </div>
+          <div class="hd-rank-bar" id="hdHandGuide" title="텍사스 홀덤 족보 서열 (강함 → 약함)">
+            <span><b>1</b> 로열</span>
+            <span><b>2</b> 스티플</span>
+            <span><b>3</b> 포카드</span>
+            <span><b>4</b> 풀하우스</span>
+            <span><b>5</b> 플러시</span>
+            <span><b>6</b> 스트레이트</span>
+            <span><b>7</b> 트리플</span>
+            <span><b>8</b> 투페어</span>
+            <span><b>9</b> 원페어</span>
+            <span><b>10</b> 하이카드</span>
+          </div>
+
+          <!-- 1:1 딜러 대전 -->
+          <div id="hdSoloWrap">
+            <div class="table-arena hd-arena">
+              <div class="hd-row">
+                <div class="hd-label">DEALER <span class="hd-hand-tag" id="hdDealerTag"></span></div>
+                <div class="hd-cards" id="hdDealerHand"></div>
+              </div>
+
+              <div class="hd-board-wrap">
+                <div class="hd-meta">
+                  <span class="hd-stage" id="hdStageBadge">READY</span>
+                  <span class="hd-pot">POT <strong id="hdPotDisplay">0</strong></span>
+                </div>
+                <div class="hd-cards hd-board" id="hdBoardHand"></div>
+              </div>
+
+              <div class="hd-row">
+                <div class="hd-label">PLAYER <span class="hd-hand-tag me" id="hdPlayerTag"></span></div>
+                <div class="hd-cards" id="hdPlayerHand"></div>
+              </div>
+            </div>
+
+            <div class="result-strip" id="hdStatus">칩을 선택하고 앤티를 올린 뒤 딜을 시작하세요!</div>
+
+            <div class="action-row" id="hdBetRow">
+              <button type="button" class="sec-btn" id="hdBetClearBtn">초기화</button>
+              <button type="button" class="sec-btn" id="hdBetAddBtn">앤티 올리기 (<span id="hdBetDisplay">0</span>)</button>
+              <button type="button" class="gold-btn" id="hdDealBtn">딜 시작</button>
+            </div>
+            <div class="action-row hidden" id="hdPlayRow">
+              <button type="button" class="danger-btn" id="hdFoldBtn">폴드 (기권)</button>
+              <button type="button" class="sec-btn" id="hdCheckBtn">콜 (+0.5x)</button>
+              <input type="number" class="hd-raise-input" id="hdRaiseInput" min="100" step="100" placeholder="레이즈액" />
+              <button type="button" class="gold-btn" id="hdRaiseBtn">레이즈 (+<span id="hdRaiseAmt">0</span>)</button>
+              <button type="button" class="gold-btn" id="hdHalfBtn">절반</button>
+              <button type="button" class="danger-btn" id="hdAllInBtn">ALL-IN</button>
+            </div>
+          </div>
+
+          <!-- 친구랑 실시간 멀티 대전 -->
+          <div id="hdMultiWrap" class="hidden">
+            <!-- 멀티 방 목록 & 생성 바 -->
+            <div class="hdm-roombar" id="hdmRoomBar">
+              <div class="hdm-room-list" id="hdmRoomList"></div>
+              <div class="hdm-room-actions">
+                <button type="button" class="sec-btn hdm-sm-btn" id="hdmRefreshRoomsBtn" title="방 목록 새로고침">↻</button>
+                <button type="button" class="gold-btn hdm-sm-btn" id="hdmOpenCreateBtn">+ 방 만들기</button>
+              </div>
+            </div>
+
+            <!-- 방 만들기 패널 -->
+            <div class="hdm-create-box hidden" id="hdmCreateBox">
+              <div class="hdm-create-row">
+                <input type="text" id="hdmNewRoomName" maxlength="14" placeholder="방 이름 (예: 친선방, 고래방)" />
+                <input type="number" id="hdmNewRoomBlind" min="100" max="100000000000000" step="100" value="10000" placeholder="기본 판돈" />
+                <input type="password" id="hdmNewRoomPass" maxlength="16" placeholder="비번 (선택)" autocomplete="new-password" />
+              </div>
+              <div class="hdm-create-presets">
+                <button type="button" class="sec-btn hdm-blind-preset" data-val="1000">1천</button>
+                <button type="button" class="sec-btn hdm-blind-preset" data-val="10000">1만</button>
+                <button type="button" class="sec-btn hdm-blind-preset" data-val="100000">10만</button>
+                <button type="button" class="sec-btn hdm-blind-preset" data-val="1000000">100만</button>
+                <button type="button" class="sec-btn hdm-blind-preset" data-val="10000000">1천만</button>
+                <button type="button" class="sec-btn hdm-blind-preset" data-val="100000000">1억</button>
+                <button type="button" class="sec-btn hdm-blind-preset" data-val="1000000000">10억</button>
+                <span style="flex:1"></span>
+                <button type="button" class="sec-btn hdm-sm-btn" id="hdmCancelCreateBtn">취소</button>
+                <button type="button" class="gold-btn hdm-sm-btn" id="hdmCreateRoomBtn">생성·입장</button>
+              </div>
+            </div>
+
+            <div class="hdm-topbar">
+              <div class="hdm-info">
+                <span class="hdm-badge" id="hdmRoomTitleBadge">기본방</span>
+                <span class="hdm-badge" id="hdmSeatCount">0/6명</span>
+                <label class="hdm-blind-wrap">기본 판돈
+                  <input type="number" id="hdmBlindInput" min="100" max="100000000000000" step="100" value="500" title="기본 판돈 직접 입력 (최대 100조)" />
+                  <button type="button" class="sec-btn hdm-sm-btn" id="hdmBlindApplyBtn">적용</button>
+                </label>
+              </div>
+              <div class="hdm-top-btns">
+                <button type="button" class="sec-btn hdm-sm-btn" id="hdmJoinBtn">자리 앉기</button>
+                <button type="button" class="gold-btn hdm-sm-btn hidden" id="hdmStartBtn">게임 시작</button>
+                <button type="button" class="danger-btn hdm-sm-btn hidden" id="hdmLeaveBtn">나가기</button>
+              </div>
+            </div>
+
+            <div class="table-arena hd-arena hdm-arena">
+              <div class="hdm-seats" id="hdmSeats"></div>
+
+              <div class="hd-board-wrap">
+                <div class="hd-meta">
+                  <span class="hd-stage" id="hdmStageBadge">WAITING</span>
+                  <span class="hdm-timer" id="hdmTimerBadge"></span>
+                  <span class="hd-pot">POT <strong id="hdmPotDisplay">0</strong></span>
+                </div>
+                <div class="hd-cards hd-board" id="hdmBoardHand"></div>
+              </div>
+
+              <div class="hd-row">
+                <div class="hd-label">내 카드 <span class="hd-hand-tag me" id="hdmMyTag"></span></div>
+                <div class="hd-cards" id="hdmMyHand"></div>
+              </div>
+            </div>
+
+            <div class="result-strip" id="hdmStatus">자리에 앉아 친구를 기다리세요! (2명 이상 시작 가능)</div>
+
+            <div class="action-row" id="hdmPlayRow">
+              <button type="button" class="danger-btn" id="hdmFoldBtn" disabled>폴드</button>
+              <button type="button" class="sec-btn" id="hdmCallBtn" disabled>체크</button>
+              <input type="number" class="hd-raise-input" id="hdmRaiseInput" min="100" step="100" placeholder="추가액" disabled />
+              <button type="button" class="gold-btn" id="hdmRaiseBtn" disabled>레이즈</button>
+              <button type="button" class="gold-btn" id="hdmHalfBtn" disabled>절반</button>
+              <button type="button" class="danger-btn" id="hdmAllInBtn" disabled>ALL-IN</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 🚉 서울역 광장 전용 페이지 -->
+        <div class="game-panel" id="game-seoul">
+          <div class="seoul-head">
+            <div>
+              <strong>🚉 서울역 3번 출구 광장</strong>
+              <span class="seoul-sub">친구 캐릭터를 클릭하거나 아래 버튼으로 <b>한도 무제한</b> 동냥/후원! (동전 효과음 + 자동 대사)</span>
+            </div>
+            <span class="seoul-count" id="seoulCountBadge">1명 대기 중</span>
+          </div>
+          <div class="seoul-canvas-wrap">
+            <canvas id="seoulCanvas"></canvas>
+            <button type="button" class="interact-btn hidden" id="seoulInteractBtn">[E] 📦 동냥 주기</button>
+          </div>
+          <div class="seoul-people-wrap">
+            <div class="shop-sec-title" style="margin:0 0 6px;">현재 서울역에 있는 사람들</div>
+            <div class="seoul-people-list" id="seoulPeopleList"></div>
+          </div>
+        </div>
+
+        <!-- 👑 VVIP 하이롤러 룸 (총자산 100억+ 전용: 골든 로켓 / 다이아 마인 / 다이아휠) -->
+        <div class="game-panel" id="game-vipwheel">
+          <div class="vw-head">
+            <div>
+              <strong>👑 VVIP 하이롤러 룸</strong>
+              <span class="vw-sub">총자산 <b>100억+</b> 전용 · 최소 베팅 <b>1억 칩</b> · 로켓 크래시 · 다이아 마인 · 다이아휠</span>
+            </div>
+            <span class="vw-badge">HIGH-ROLLER</span>
+          </div>
+          <div class="vvip-subtabs" id="vvipSubtabs">
+            <button type="button" class="vvip-stab active" data-vvip="rocket">🚀 골든 로켓</button>
+            <button type="button" class="vvip-stab" data-vvip="mines">💎 다이아 마인</button>
+            <button type="button" class="vvip-stab" data-vvip="wheel">🎡 다이아휠</button>
+          </div>
+
+          <!-- 1) 🚀 골든 로켓 (크래시 / 버스트) -->
+          <div class="vvip-pane active" id="vvip-rocket">
+            <div class="cr-stage">
+              <div class="cr-canvas-wrap">
+                <canvas id="crCanvas" width="460" height="270"></canvas>
+                <div class="cr-mult-overlay" id="crMultDisplay">1.00x</div>
+              </div>
+              <div class="vw-controls">
+                <div class="vw-sec-lbl">베팅 금액 (최소 1억)</div>
+                <div class="vw-presets" id="crPresets">
+                  <button type="button" class="vw-preset-btn cr-preset" data-val="100000000">1억</button>
+                  <button type="button" class="vw-preset-btn cr-preset" data-val="1000000000">10억</button>
+                  <button type="button" class="vw-preset-btn cr-preset" data-val="10000000000">100억</button>
+                  <button type="button" class="vw-preset-btn cr-preset" data-val="50000000000">500억</button>
+                  <button type="button" class="vw-preset-btn cr-preset" data-val="half">절반</button>
+                  <button type="button" class="vw-preset-btn cr-preset" data-val="all">전액</button>
+                </div>
+                <input type="number" class="loan-amt-input" id="crBetInput" min="100000000" step="100000000" value="100000000" placeholder="베팅 금액 (최소 1억)" />
+                <div class="amt-ko-preview" id="crBetPreview">= 1억 칩 (100,000,000)</div>
+                <div class="vw-sec-lbl">자동 캐시아웃 배율 (선택 · 0이면 수동)</div>
+                <input type="number" class="loan-amt-input" id="crAutoInput" min="0" max="100" step="0.1" value="0" placeholder="예: 2.0 (2배에 자동 정산)" />
+                <button type="button" class="gold-btn vw-spin-btn" id="crLaunchBtn">🚀 로켓 발사</button>
+                <button type="button" class="primary-btn vw-spin-btn hidden" id="crCashoutBtn">💰 캐시아웃</button>
+                <div class="result-strip" id="crResult">발사 후 터지기 전에 캐시아웃하세요!</div>
+              </div>
+            </div>
+            <div class="vw-hist-row" id="crHistory"></div>
+          </div>
+
+          <!-- 2) 💎 VVIP 다이아 마인 (5×5 지뢰찾기) -->
+          <div class="vvip-pane" id="vvip-mines">
+            <div class="mn-stage">
+              <div class="mn-grid" id="mnGrid"></div>
+              <div class="vw-controls">
+                <div class="vw-sec-lbl">지뢰 개수</div>
+                <div class="mn-mines-row" id="mnMinesRow">
+                  <button type="button" class="vw-preset-btn mn-cnt-btn" data-m="3">3개</button>
+                  <button type="button" class="vw-preset-btn mn-cnt-btn active" data-m="5">5개</button>
+                  <button type="button" class="vw-preset-btn mn-cnt-btn" data-m="10">10개</button>
+                  <button type="button" class="vw-preset-btn mn-cnt-btn" data-m="15">15개</button>
+                  <button type="button" class="vw-preset-btn mn-cnt-btn" data-m="20">20개</button>
+                </div>
+                <div class="vw-sec-lbl">베팅 금액 (최소 1억)</div>
+                <div class="vw-presets">
+                  <button type="button" class="vw-preset-btn mn-preset" data-val="100000000">1억</button>
+                  <button type="button" class="vw-preset-btn mn-preset" data-val="1000000000">10억</button>
+                  <button type="button" class="vw-preset-btn mn-preset" data-val="10000000000">100억</button>
+                  <button type="button" class="vw-preset-btn mn-preset" data-val="50000000000">500억</button>
+                  <button type="button" class="vw-preset-btn mn-preset" data-val="half">절반</button>
+                  <button type="button" class="vw-preset-btn mn-preset" data-val="all">전액</button>
+                </div>
+                <input type="number" class="loan-amt-input" id="mnBetInput" min="100000000" step="100000000" value="100000000" placeholder="베팅 금액 (최소 1억)" />
+                <div class="amt-ko-preview" id="mnBetPreview">= 1억 칩 (100,000,000)</div>
+                <div class="mn-stats">
+                  <span>현재 배율 <strong id="mnMultDisplay">x1.00</strong></span>
+                  <span>다음 칸 <strong id="mnNextDisplay">-</strong></span>
+                </div>
+                <button type="button" class="gold-btn vw-spin-btn" id="mnStartBtn">💎 게임 시작</button>
+                <button type="button" class="primary-btn vw-spin-btn hidden" id="mnCashoutBtn">💰 익절하기</button>
+                <div class="result-strip" id="mnResult">지뢰를 피해 다이아를 열고 원할 때 익절하세요!</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3) 🎡 다이아휠 -->
+          <div class="vvip-pane" id="vvip-wheel">
+            <div class="vw-stage">
+              <div class="vw-wheel-wrap">
+                <div class="vw-pointer">▼</div>
+                <canvas id="vwCanvas" width="300" height="300"></canvas>
+              </div>
+              <div class="vw-controls">
+                <div class="vw-sec-lbl">배율 선택</div>
+                <div class="vw-tiers" id="vwTiers">
+                  <button type="button" class="vw-tier-btn active" data-tier="x2">x2<span>48%</span></button>
+                  <button type="button" class="vw-tier-btn" data-tier="x5">x5<span>19%</span></button>
+                  <button type="button" class="vw-tier-btn" data-tier="x10">x10<span>9.5%</span></button>
+                  <button type="button" class="vw-tier-btn vip-50" data-tier="x50">x50<span>1.8%</span></button>
+                </div>
+                <div class="vw-sec-lbl">베팅 금액 (최소 1억)</div>
+                <div class="vw-presets" id="vwPresets">
+                  <button type="button" class="vw-preset-btn" data-val="100000000">1억</button>
+                  <button type="button" class="vw-preset-btn" data-val="1000000000">10억</button>
+                  <button type="button" class="vw-preset-btn" data-val="10000000000">100억</button>
+                  <button type="button" class="vw-preset-btn" data-val="50000000000">500억</button>
+                  <button type="button" class="vw-preset-btn" data-val="100000000000">1,000억</button>
+                  <button type="button" class="vw-preset-btn" data-val="half">절반</button>
+                  <button type="button" class="vw-preset-btn" data-val="all">전액</button>
+                </div>
+                <input type="number" class="loan-amt-input" id="vwBetInput" min="100000000" step="100000000" value="100000000" placeholder="베팅 금액 (최소 1억)" />
+                <div class="amt-ko-preview" id="vwBetPreview">= 1억 칩 (100,000,000)</div>
+                <button type="button" class="gold-btn vw-spin-btn" id="vwSpinBtn">👑 다이아휠 돌리기</button>
+                <div class="result-strip" id="vwResult">배율과 금액을 선택하고 휠을 돌려보세요!</div>
+              </div>
+            </div>
+            <div class="vw-hist-row" id="vwHistory"></div>
+          </div>
+        </div>
+
+        <!-- 공용 칩 랙 (슬롯 탭에서는 숨김) -->
+        <div class="chip-rack" id="chipRack">
+          <button class="chip-denom c-100" data-val="pct:0.01" data-pct="0.01" title="보유 칩의 1%">1%</button>
+          <button class="chip-denom c-500 selected" data-val="pct:0.05" data-pct="0.05" title="보유 칩의 5%">5%</button>
+          <button class="chip-denom c-1000" data-val="pct:0.10" data-pct="0.10" title="보유 칩의 10%">10%</button>
+          <button class="chip-denom c-5000" data-val="pct:0.25" data-pct="0.25" title="보유 칩의 25%">25%</button>
+          <button class="chip-denom c-half" data-val="half" title="보유 칩의 절반">½</button>
+          <button class="chip-denom c-all" data-val="all" title="전액 올인">ALL</button>
+          <input type="number" class="chip-custom-input" id="customChipInput" min="1" step="100" placeholder="직접 입력" title="원하는 베팅 금액 직접 입력" />
+        </div>
+        </section>
+      </div>
+
+      <!-- 오른쪽: VIP 채팅 & 랭킹 -->
+      <aside class="side-panel">
+        <div class="side-tabs">
+          <button class="stab-btn active" data-stab="chat">채팅</button>
+          <button class="stab-btn" data-stab="rank">랭킹 (<span id="playerCount">1</span>)</button>
+          <button class="stab-btn" data-stab="shop">상점</button>
+          <button class="stab-btn" data-stab="work">은행/알바</button>
+          <button class="stab-btn" data-stab="lotto">로또</button>
+          <button class="stab-btn" data-stab="log">기록</button>
+        </div>
+
+        <div class="stab-content active" id="stab-chat">
+          <div class="chat-bar">
+            <button type="button" class="me-chip" id="chatProfileBtn" title="클릭해서 닉네임 변경">
+              <span id="chatAvatar">🎩</span>
+              <strong id="chatName">VIP</strong>
+              <span class="chip-vip" id="chatVip">브론즈</span>
+              <span class="chip-edit">닉네임 변경</span>
+            </button>
+            <span class="chat-mode" id="chatModeLabel">로컬 채팅</span>
+          </div>
+          <div class="chat-channels">
+            <button type="button" class="ch-btn active" data-ch="all" id="chAllBtn">전체 채팅</button>
+            <button type="button" class="ch-btn" data-ch="room" id="chRoomBtn">로비 채팅</button>
+            <button type="button" class="ch-btn" id="alertToggleBtn" title="당첨/입장/시스템 알림 표시 전환">알림 OFF</button>
+          </div>
+          <div class="chat-log" id="chatLog"></div>
+          <div class="quick-emotes">
+            <button type="button" class="emote-btn drop-trigger" id="dropChipsBtn">칩 뿌리기</button>
+            <button type="button" class="emote-btn" data-msg="올인 간다 🔥">올인 간다🔥</button>
+            <button type="button" class="emote-btn" data-msg="뱅커 각">뱅커 각</button>
+            <button type="button" class="emote-btn" data-msg="플레 간다">플레 간다</button>
+            <button type="button" class="emote-btn" data-msg="아 꺾였네ㅋㅋ">아 꺾였네ㅋㅋ</button>
+            <button type="button" class="emote-btn" data-msg="잠수 💤">잠수💤</button>
+          </div>
+          <form class="chat-form" id="chatForm">
+            <input type="text" id="chatInput" maxlength="90" placeholder="VIP 채팅 입력... (Enter)" autocomplete="off" />
+            <button type="submit" class="send-btn">전송</button>
+          </form>
+        </div>
+
+        <div class="stab-content" id="stab-rank">
+          <div class="rank-mode-bar">
+            <button type="button" class="rank-mode-btn active" id="rankSeasonCurBtn">현재 시즌 (S2)</button>
+            <button type="button" class="rank-mode-btn" id="rankSeason1Btn">🏆 시즌 1 기록</button>
+          </div>
+          <div class="rank-mode-bar" id="rankWealthBar">
+            <button type="button" class="rank-mode-btn active" id="rankWealthTotalBtn">합산 (지갑+통장)</button>
+            <button type="button" class="rank-mode-btn" id="rankWealthWalletBtn">지갑만 (통장 제외)</button>
+          </div>
+          <div class="rank-list" id="rankList"></div>
+          <div class="afk-note">
+            접속 유지 시 1분마다 <strong>+5 칩</strong> · 빨리 벌려면 <strong>알바</strong> 탭!
+          </div>
+        </div>
+
+        <div class="stab-content" id="stab-log">
+          <div class="pnl-panel">
+            <div class="pnl-summary">
+              <span>누적 순손익</span>
+              <strong id="pnlTotalDisplay">0</strong>
+            </div>
+            <div class="pnl-games" id="pnlGamesList"></div>
+            <div class="shop-sec-title" style="margin-top:2px;">최근 변동 내역 (최대 80건 · 잔고 추적)</div>
+            <div class="pnl-logs" id="pnlLogList"></div>
+          </div>
+        </div>
+
+        <div class="stab-content" id="stab-shop">
+          <div class="shop-scroll" id="shopList"></div>
+        </div>
+
+        <div class="stab-content" id="stab-work">
+          <div class="work-panel">
+            <!-- VIP 금고 통장 카드 -->
+            <div class="bank-card" id="bankCard">
+              <div class="bank-head">
+                <span class="bank-title">🏦 VIP 금고 통장</span>
+                <strong id="bankBalanceDisplay">0 칩</strong>
+              </div>
+              <div class="bank-sub" id="bankSummary">올인·실수 베팅 방지 금고 · 수수료 0% · 총자산 랭킹 반영</div>
+              <div class="bank-presets" id="bankPresets">
+                <button type="button" class="bank-preset-btn" data-bank-preset="w10">지갑 10%</button>
+                <button type="button" class="bank-preset-btn" data-bank-preset="w50">지갑 50%</button>
+                <button type="button" class="bank-preset-btn" data-bank-preset="wall">지갑 전액</button>
+                <button type="button" class="bank-preset-btn" data-bank-preset="ball">통장 전액</button>
+              </div>
+              <input type="number" class="loan-amt-input" id="bankAmtInput" min="1" step="100" placeholder="입출금 금액 입력" />
+              <div class="amt-ko-preview" id="bankAmtPreview"></div>
+              <div class="bank-actions">
+                <button type="button" class="bank-btn deposit" id="bankDepositBtn">입금</button>
+                <button type="button" class="bank-btn withdraw" id="bankWithdrawBtn">출금</button>
+              </div>
+              <div class="bank-log-list" id="bankLogList"></div>
+            </div>
+
+            <!-- VIP 대출 / 상환 카드 -->
+            <div class="loan-card" id="loanCard">
+              <div class="loan-head">
+                <span class="loan-title">VIP 대출</span>
+                <strong id="loanDebtDisplay">빚 0 칩</strong>
+              </div>
+              <div class="loan-sub" id="loanDesc">100 ~ 1,000,000 칩 · 이자 +10% (1시간마다 +2% 연체 · 수익 30% 강제 상환)</div>
+              <div class="loan-alert-bar hidden" id="loanAlertBar"></div>
+              <div class="loan-presets" id="loanPresets">
+                <button type="button" class="loan-preset-btn" data-amt="1000">1K</button>
+                <button type="button" class="loan-preset-btn" data-amt="5000">5K</button>
+                <button type="button" class="loan-preset-btn" data-amt="10000">10K</button>
+                <button type="button" class="loan-preset-btn" data-amt="50000">50K</button>
+                <button type="button" class="loan-preset-btn" data-amt="100000">100K</button>
+              </div>
+              <input type="number" class="loan-amt-input" id="loanAmtInput" min="100" max="1000000" step="100" placeholder="금액 직접 입력 (기본 10,000)" />
+              <div class="loan-actions">
+                <button type="button" class="loan-btn borrow" id="loanBorrowBtn">대출 받기</button>
+                <button type="button" class="loan-btn repay hidden" id="loanRepayPartBtn">입력액 상환</button>
+                <button type="button" class="loan-btn repay hidden" id="loanRepayAllBtn">전액 상환</button>
+              </div>
+            </div>
+
+            <div class="work-stats">
+              <div class="ws-box">
+                <span class="ws-lbl">클릭 수익</span>
+                <strong id="workPerClick">+10</strong>
+              </div>
+              <div class="ws-box">
+                <span class="ws-lbl">누적 알바</span>
+                <strong id="workCountDisplay">0회</strong>
+              </div>
+              <div class="ws-box">
+                <span class="ws-lbl">콤보</span>
+                <strong id="workComboDisplay">x1.0</strong>
+              </div>
+            </div>
+
+            <div class="work-fever-wrap">
+              <div class="work-fever-head">
+                <span id="workFeverLabel">피버 게이지 (100% 시 7초 2배!)</span>
+                <strong id="workFeverPct">0%</strong>
+              </div>
+              <div class="work-fever-track">
+                <div class="work-fever-fill" id="workFeverFill"></div>
+              </div>
+            </div>
+
+            <div class="work-btn-wrap" id="workBtnWrap">
+              <button type="button" class="work-btn" id="workClickBtn">
+                <span class="work-btn-icon" id="workBtnIcon">🧽</span>
+                <span class="work-btn-main" id="workBtnText">칩 닦기 알바</span>
+                <span class="work-btn-sub" id="workBtnSub">클릭 · 터치 · Space / Z / X 키로 칩 벌기</span>
+              </button>
+            </div>
+
+            <div class="shop-sec-title" style="margin-top:4px;">알바 장비 업그레이드</div>
+            <div class="shop-grid" id="workUpgradeList"></div>
+          </div>
+        </div>
+
+        <div class="stab-content" id="stab-lotto">
+          <div class="lotto-panel">
+            <div class="lotto-banner">
+              <div class="lotto-next-lbl">매일 오후 3시(15:00) 추첨</div>
+              <strong id="lottoCountdown">--:--:--</strong>
+              <div class="lotto-last-wrap">
+                <span class="lotto-last-lbl" id="lottoLastDate">지난 회차 당첨</span>
+                <div class="lotto-balls" id="lottoLastBalls"></div>
+              </div>
+            </div>
+
+            <div class="lotto-picked-bar">
+              <span>선택 (<b id="lottoPickCount">0</b>/6)</span>
+              <div class="lotto-picked-nums" id="lottoPickedNums"></div>
+            </div>
+
+            <div class="lotto-num-grid" id="lottoNumGrid"></div>
+
+            <div class="lotto-actions">
+              <button type="button" class="sec-btn small-pad" id="lottoAutoBtn">자동</button>
+              <button type="button" class="sec-btn small-pad" id="lottoClearBtn">비우기</button>
+              <button type="button" class="gold-btn small-pad" id="lottoBuyBtn" disabled>구매 (1,000)</button>
+            </div>
+
+            <div class="lotto-bulk-row">
+              <span class="lotto-bulk-lbl">자동 구매</span>
+              <button type="button" class="sec-btn lotto-bulk-btn" data-qty="5">5장</button>
+              <button type="button" class="sec-btn lotto-bulk-btn" data-qty="10">10장</button>
+              <button type="button" class="sec-btn lotto-bulk-btn" data-qty="20">20장</button>
+              <input type="number" class="lotto-bulk-input" id="lottoBulkQty" min="1" max="50" value="5" placeholder="장수" title="자동 구매할 장수 (최대 50장)" />
+              <button type="button" class="gold-btn lotto-bulk-buy-btn" id="lottoBulkBuyBtn">구매</button>
+            </div>
+
+            <div class="lotto-prizes">
+              <span>6개 <b>1,000억</b></span>
+              <span>5개 <b>10억</b></span>
+              <span>4개 <b>1억</b></span>
+              <span>3개 <b>1,000만</b></span>
+              <span>2개 <b>10만</b></span>
+            </div>
+
+            <div class="shop-sec-title">내 티켓</div>
+            <div class="lotto-tickets" id="lottoTicketList"></div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- 처음 입장 시 닉네임+비밀번호 로그인/가입 모달 -->
+  <div class="modal-backdrop hidden" id="welcomeModal">
+    <div class="modal-card compact">
+      <div class="modal-header">
+        <h2>ROYAL CLUB 입장</h2>
+      </div>
+      <form class="modal-body" id="welcomeForm">
+        <p class="modal-desc">100% 무료 가상 칩(환전 불가) 친구 전용 보드게임 라운지입니다.<br/>닉네임과 비밀번호를 입력하면 자동 로그인/가입되며, 다른 기기에서도 칩과 등급이 동기화됩니다.</p>
+        <div class="field">
+          <label for="welcomeNameInput">닉네임</label>
+          <input type="text" id="welcomeNameInput" maxlength="12" placeholder="예: 강남큰손, 럭키세븐" autocomplete="username" required />
+        </div>
+        <div class="field">
+          <label for="welcomePassInput">비밀번호</label>
+          <input type="password" id="welcomePassInput" minlength="4" maxlength="24" placeholder="4자 이상 (재접속 / 기기 동기화용)" autocomplete="current-password" required />
+        </div>
+        <div class="field">
+          <label>아바타 <span class="opt">(신규 가입 시 적용)</span></label>
+          <div class="avatar-grid" id="welcomeAvatarGrid"></div>
+        </div>
+        <p class="form-error hidden" id="welcomeError"></p>
+        <button type="submit" class="gold-btn full" id="welcomeSubmitBtn">로그인 / 신규 입장</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 프로필 & 멀티플레이 설정 모달 -->
+  <div class="modal-backdrop hidden" id="settingsModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>프로필 설정</h2>
+        <button class="close-btn" id="closeSettingsBtn">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="account-status" id="accountSyncBadge">로컬 계정 모드</div>
+        <div class="field">
+          <label for="setNameInput">닉네임</label>
+          <input type="text" id="setNameInput" maxlength="12" />
+        </div>
+        <div class="field" id="setPassField">
+          <label for="setPassConfirmInput">현재 비밀번호 <span class="opt">(닉네임 변경 시 필수)</span></label>
+          <input type="password" id="setPassConfirmInput" maxlength="24" placeholder="닉네임을 바꾸려면 비밀번호 입력" autocomplete="current-password" />
+        </div>
+        <p class="form-error hidden" id="setPassError"></p>
+        <div class="field">
+          <label>아바타</label>
+          <div class="avatar-grid" id="setAvatarGrid"></div>
+        </div>
+        <div class="field">
+          <label>위장 화면 (` 백틱 키로 켜기/끄기)</label>
+          <div class="plinko-risk" id="setBossPicker" style="width:100%;display:grid;grid-template-columns:repeat(3,1fr);">
+            <button type="button" class="pk-risk-btn boss-pick-btn" data-boss="vscode">VS Code</button>
+            <button type="button" class="pk-risk-btn boss-pick-btn" data-boss="excel">Excel</button>
+            <button type="button" class="pk-risk-btn boss-pick-btn" data-boss="gpt">ChatGPT</button>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="danger-btn" id="resetBtn">데이터 초기화</button>
+          <button type="button" class="sec-btn" id="logoutBtn">계정 전환</button>
+          <button type="button" class="gold-btn small" id="saveSetBtn">저장</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 채팅방 칩 뿌리기 (럭키드롭) 모달 -->
+  <div class="modal-backdrop hidden" id="dropModal">
+    <div class="modal-card compact">
+      <div class="modal-header">
+        <h2>채팅방 칩 뿌리기</h2>
+        <button class="close-btn" id="closeDropBtn">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">뿌릴 칩 금액을 고르거나 직접 입력하세요! (100 ~ 100억) 채팅방에 럭키드롭 봉투가 올라가고, 다른 친구 1명이 선착순으로 받아갑니다.</p>
+        <div class="drop-grid">
+          <button type="button" class="drop-amt-btn" data-amt="1000">1,000 칩</button>
+          <button type="button" class="drop-amt-btn" data-amt="3000">3,000 칩</button>
+          <button type="button" class="drop-amt-btn" data-amt="5000">5,000 칩</button>
+          <button type="button" class="drop-amt-btn" data-amt="10000">10,000 칩</button>
+        </div>
+        <div class="gift-input-row">
+          <input type="number" class="loan-amt-input" id="dropAmtInput" min="100" max="10000000000" step="100" value="1000" placeholder="직접 입력 (최대 100억)" />
+          <button type="button" class="loan-btn borrow" id="dropSendBtn">뿌리기</button>
+        </div>
+        <div class="amt-ko-preview" id="dropAmtPreview">= 1,000 칩</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 캐릭터 옷장 / 꾸미기 모달 -->
+  <div class="modal-backdrop hidden" id="wardrobeModal">
+    <div class="modal-card wardrobe-card">
+      <div class="modal-header">
+        <h2>👕 캐릭터 옷장 &amp; 꾸미기</h2>
+        <button class="close-btn" id="closeWardrobeBtn">✕</button>
+      </div>
+      <div class="modal-body wardrobe-body">
+        <div class="wardrobe-layout">
+          <div class="wd-preview-col">
+            <div class="wd-preview-box" id="wardrobePreview"></div>
+            <div class="wd-char-name" id="wardrobeCharName">VIP</div>
+            <div class="wd-chips-badge">보유 칩 <strong id="wardrobeChipsDisplay">0</strong></div>
+            <div class="wd-preview-btns">
+              <button type="button" class="sec-btn" id="wardrobeRandBtn">🎲 랜덤</button>
+              <button type="button" class="gold-btn small" id="wardrobeDoneBtn">완료</button>
+            </div>
+            <button type="button" class="sec-btn wd-mode-btn" id="wardrobeModeBtn">기존 이모지 아바타로 전환</button>
+            <p class="wd-hint">로비에서 걸어 다니는 캐릭터와 프로필·랭킹에 바로 적용됩니다! 럭셔리 의상·왕관·오라는 칩으로 구매해 영구 소장하세요.</p>
+          </div>
+          <div class="wd-picker-col">
+            <div class="wd-tabs" id="wardrobeTabs">
+              <button type="button" class="wd-tab active" data-cat="face">피부·표정</button>
+              <button type="button" class="wd-tab" data-cat="hair">헤어</button>
+              <button type="button" class="wd-tab" data-cat="outfit">의상</button>
+              <button type="button" class="wd-tab" data-cat="acc">모자·악세</button>
+              <button type="button" class="wd-tab" data-cat="bg">배경·오라</button>
+              <button type="button" class="wd-tab" data-cat="pet">🐾 펫</button>
+              <button type="button" class="wd-tab" data-cat="gacha">🎰 뽑기</button>
+              <button type="button" class="wd-tab" data-cat="emoji">기존 이모지</button>
+            </div>
+            <div class="wd-color-row hidden" id="wardrobeColorRow"></div>
+            <div class="wd-grid" id="wardrobeGrid"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 친구 칩 후원 모달 -->
+  <div class="modal-backdrop hidden" id="giftModal">
+    <div class="modal-card compact">
+      <div class="modal-header">
+        <h2>칩 후원하기</h2>
+        <button class="close-btn" id="closeGiftBtn">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc"><strong id="giftTargetName">친구</strong>님에게 보낼 칩 금액을 선택하거나 직접 입력하세요. (100 ~ 100억)</p>
+        <div class="drop-grid">
+          <button type="button" class="gift-amt-btn" data-amt="1000">1,000 칩</button>
+          <button type="button" class="gift-amt-btn" data-amt="5000">5,000 칩</button>
+          <button type="button" class="gift-amt-btn" data-amt="10000">10,000 칩</button>
+          <button type="button" class="gift-amt-btn" data-amt="50000">50,000 칩</button>
+        </div>
+        <div class="gift-input-row">
+          <input type="number" class="loan-amt-input" id="giftAmtInput" min="100" max="10000000000" step="100" value="1000" placeholder="직접 입력 (최대 100억)" />
+          <button type="button" class="loan-btn borrow" id="giftSendBtn">후원</button>
+        </div>
+        <div class="amt-ko-preview" id="giftAmtPreview">= 1,000 칩</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 게임 규칙 & 조작법 모달 -->
+  <div class="modal-backdrop hidden" id="rulesModal">
+    <div class="modal-card rules-modal">
+      <div class="modal-header">
+        <h2>게임 규칙 및 조작법</h2>
+        <button class="close-btn" id="closeRulesBtn">✕</button>
+      </div>
+      <div class="modal-body rules-body">
+        <div class="rules-tabs" id="rulesTabs">
+          <button type="button" class="rtab-btn active" data-rule="lobby">조작/소셜</button>
+          <button type="button" class="rtab-btn" data-rule="baccarat">바카라</button>
+          <button type="button" class="rtab-btn" data-rule="blackjack">블랙잭</button>
+          <button type="button" class="rtab-btn" data-rule="roulette">룰렛</button>
+          <button type="button" class="rtab-btn" data-rule="horse">경마</button>
+          <button type="button" class="rtab-btn" data-rule="sicbo">식보</button>
+          <button type="button" class="rtab-btn" data-rule="slots">슬롯</button>
+          <button type="button" class="rtab-btn" data-rule="plinko">플링코</button>
+          <button type="button" class="rtab-btn" data-rule="hilo">하이로우</button>
+          <button type="button" class="rtab-btn" data-rule="poker">포커</button>
+          <button type="button" class="rtab-btn" data-rule="holdem">홀덤</button>
+        </div>
+
+        <div class="rules-panel active" id="rule-lobby">
+          <ul class="rule-list">
+            <li><strong>가상 칩 전용:</strong> 현금 결제·환전이 없는 100% 무료 가상 칩 게임입니다.</li>
+            <li><strong>계정 동기화:</strong> 입장 시 닉네임+비밀번호로 로그인하면 PC·모바일 간 칩과 등급이 자동 저장됩니다.</li>
+            <li><strong>로비 이동:</strong> <code>WASD</code> / 방향키 / 바닥 클릭. 테이블 클릭 또는 <code>E</code>키로 입장, <code>ESC</code>로 복귀.</li>
+            <li><strong>알바 (노가다):</strong> 파산 구제는 없습니다! 접속 유지 시 1분마다 <code>+5 칩</code>, 빨리 벌려면 오른쪽 <code>알바</code> 탭을 클릭하세요.</li>
+            <li><strong>위장 키(보스 키):</strong> 키보드 왼쪽 위 <code>`</code> 키를 누르면 즉시 Excel / VS Code / ChatGPT 화면으로 위장(+자동 음소거)됩니다. 다시 <code>`</code>를 누르면 복귀!</li>
+          </ul>
+        </div>
+
+        <div class="rules-panel" id="rule-baccarat">
+          <ul class="rule-list">
+            <li><strong>목표:</strong> <code>PLAYER</code>와 <code>BANKER</code> 중 카드 합계의 <strong>끝자리가 9에 더 가까운 쪽</strong>을 맞히세요.</li>
+            <li><strong>카드 점수:</strong> <code>A = 1</code>, <code>2~9 = 숫자</code>, <code>10·J·Q·K = 0</code></li>
+            <li><strong>진행:</strong> 2장씩 받고 8 또는 9(내추럴)가 아니면 정통 3번째 카드 룰에 따라 자동 드로우합니다.</li>
+          </ul>
+          <div class="rule-table">
+            <div class="rt-row"><span>PLAYER</span><strong>2.00x</strong></div>
+            <div class="rt-row"><span>BANKER</span><strong>1.95x</strong></div>
+            <div class="rt-row"><span>TIE (무승부 · 플/뱅 원금 반환)</span><strong>9.00x</strong></div>
+          </div>
+        </div>
+
+        <div class="rules-panel" id="rule-blackjack">
+          <ul class="rule-list">
+            <li><strong>목표:</strong> 21을 넘지 않으면서(BUST) <strong>딜러보다 21에 가깝게</strong> 만드세요.</li>
+            <li><strong>카드 점수:</strong> <code>A = 1 또는 11</code>, <code>J·Q·K = 10</code>, 나머지 = 숫자</li>
+            <li><strong>HIT:</strong> 카드 1장 더 받기 · <strong>STAND:</strong> 멈추고 딜러 차례 (딜러는 17 이상까지 뽑음)</li>
+            <li><strong>DOUBLE:</strong> 첫 2장일 때 베팅을 2배로 올리고 딱 1장만 더 받기</li>
+          </ul>
+          <div class="rule-table">
+            <div class="rt-row"><span>일반 승리</span><strong>2.00x</strong></div>
+            <div class="rt-row"><span>BLACKJACK (첫 2장으로 21)</span><strong>2.50x</strong></div>
+            <div class="rt-row"><span>PUSH (동점)</span><strong>원금 반환</strong></div>
+          </div>
+        </div>
+
+        <div class="rules-panel" id="rule-roulette">
+          <ul class="rule-list">
+            <li><strong>목표:</strong> <code>0~36</code> 중 휠이 멈출 숫자·색깔·구간을 예측하세요. (여러 구역 동시 베팅 가능)</li>
+            <li><strong>주의:</strong> <code>0</code>(그린)이 나오면 <code>0</code> 외 모든 구역은 패배합니다.</li>
+          </ul>
+          <div class="rule-table">
+            <div class="rt-row"><span>0 (그린)</span><strong>36x</strong></div>
+            <div class="rt-row"><span>1st / 2nd / 3rd 12</span><strong>3x</strong></div>
+            <div class="rt-row"><span>RED / BLACK / EVEN / ODD / 1–18 / 19–36</span><strong>2x</strong></div>
+          </div>
+        </div>
+
+        <div class="rules-panel" id="rule-horse">
+          <ul class="rule-list">
+            <li><strong>목표:</strong> 6마리 출주마 중 <strong>1등으로 결승선을 통과할 말</strong>을 맞히세요. (여러 마리 동시 베팅 가능)</li>
+            <li><strong>컨디션 &amp; 변동 배당:</strong> 매 경기마다 컨디션과 배당률(<code>1.3x ~ 20.0x</code>)이 새로 추첨됩니다. 모든 말의 이론 환급률은 동일하게 <strong>~94%</strong>로 공정하게 계산됩니다.</li>
+            <li><strong>각질(러닝 스타일):</strong> <code>선행형</code>(초반 질주) · <code>안정형</code>(꾸준한 정배 성향) · <code>추입형</code>(막판 역전 스퍼트) · <code>기복형</code>(대박 아니면 꼴찌)</li>
+          </ul>
+          <div class="rule-table">
+            <div class="rt-row"><span>🔥최상 (정배 성향)</span><strong>평균 ~3.1x (승률 ~32%)</strong></div>
+            <div class="rt-row"><span>⚡좋음 / ➖보통</span><strong>평균 ~5.5x / ~10.4x</strong></div>
+            <div class="rt-row"><span>💤저조 (역배 성향)</span><strong>평균 ~17.8x (승률 ~5.8%)</strong></div>
+          </div>
+        </div>
+
+        <div class="rules-panel" id="rule-sicbo">
+          <ul class="rule-list">
+            <li><strong>목표:</strong> 주사위 3개의 합계·홀짝·트리플(3개 모두 같은 눈)을 예측하세요.</li>
+            <li><strong>주의:</strong> 정통 룰에 따라 <strong>트리플이 나오면 SMALL/BIG/ODD/EVEN은 미지급</strong>됩니다.</li>
+          </ul>
+          <div class="rule-table">
+            <div class="rt-row"><span>SMALL (4–10) / BIG (11–17) / ODD / EVEN</span><strong>2x</strong></div>
+            <div class="rt-row"><span>합계 9–12</span><strong>2.0x</strong></div>
+            <div class="rt-row"><span>트리플 (아무거나)</span><strong>30x</strong></div>
+            <div class="rt-row"><span>합계 4 또는 17</span><strong>35x</strong></div>
+            <div class="rt-row"><span>6-6-6 트리플</span><strong>200x</strong></div>
+          </div>
+        </div>
+
+        <div class="rules-panel" id="rule-slots">
+          <ul class="rule-list">
+            <li><strong>목표:</strong> 3개의 릴이 멈췄을 때 같은 그림 3개를 맞추세요. (1·2번 릴이 같으면 리치 연출!)</li>
+            <li><strong>AUTO SPIN (잠수):</strong> 켜두면 자동으로 계속 스핀하며 <code>7️⃣7️⃣7️⃣</code> 당첨 시 상단 JACKPOT을 독식합니다.</li>
+          </ul>
+          <div class="rule-table">
+            <div class="rt-row"><span>7️⃣ 7️⃣ 7️⃣</span><strong>JACKPOT 전액</strong></div>
+            <div class="rt-row"><span>👑👑👑 / 💎💎💎 / 🔔🔔🔔</span><strong>50x / 25x / 14x</strong></div>
+            <div class="rt-row"><span>🍋🍋🍋 / 🍒🍒🍒 / 🍒 2개</span><strong>8x / 5x / 2x</strong></div>
+          </div>
+        </div>
+
+        <div class="rules-panel" id="rule-plinko">
+          <ul class="rule-list">
+            <li><strong>목표:</strong> 위에서 공을 떨어뜨려 핀을 맞고 내려온 뒤, <strong>하단 고배율 슬롯</strong>에 들어가면 승리!</li>
+            <li><strong>연속 투하:</strong> 공이 떨어지는 중에도 여러 개를 동시에 투하할 수 있습니다. (Space 키 지원)</li>
+          </ul>
+          <div class="rule-table">
+            <div class="rt-row"><span>Low (안정형)</span><strong>0.5x ~ 5.6x</strong></div>
+            <div class="rt-row"><span>Medium (밸런스)</span><strong>0.4x ~ 13x</strong></div>
+            <div class="rt-row"><span>High (고위험 고수익)</span><strong>0.2x ~ 29x</strong></div>
+          </div>
+        </div>
+
+        <div class="rules-panel" id="rule-hilo">
+          <ul class="rule-list">
+            <li><strong>목표:</strong> 다음 카드가 현재 카드보다 <strong>높을지(HIGH) 낮을지(LOW)</strong> 연속으로 예측하세요.</li>
+            <li><strong>기준:</strong> <code>A(1)</code>가 가장 낮고 <code>K(13)</code>가 가장 높습니다. 같은 숫자가 나오면 무승부(연승 유지)!</li>
+            <li><strong>배당:</strong> 현재 카드 확률에 따라 매 판 <code>HIGH / LOW</code> 배율이 실시간으로 계산되며, 언제든 <strong>정산하기</strong>로 챙길 수 있습니다.</li>
+          </ul>
+        </div>
+
+        <div class="rules-panel" id="rule-poker">
+          <ul class="rule-list">
+            <li><strong>목표:</strong> 카드 5장을 받고, 남기고 싶은 카드를 클릭해 <strong>HOLD</strong>한 뒤 <strong>DRAW</strong>로 나머지를 바꿔 족보를 만드세요.</li>
+          </ul>
+          <div class="rule-table">
+            <div class="rt-row"><span>로열 플러시 / 스트레이트 플러시</span><strong>250x / 50x</strong></div>
+            <div class="rt-row"><span>포카드 / 풀하우스 / 플러시</span><strong>25x / 9x / 6x</strong></div>
+            <div class="rt-row"><span>스트레이트 / 트리플 / 투페어</span><strong>4x / 3x / 2x</strong></div>
+            <div class="rt-row"><span>J·Q·K·A 원페어 (Jacks or Better)</span><strong>1x (본전)</strong></div>
+          </div>
+        </div>
+        <div class="rules-panel" id="rule-holdem">
+          <ul class="rule-list">
+            <li><strong>목표:</strong> 내 카드 2장과 공용 카드 5장(총 7장)으로 <strong>최고의 5장 족보</strong>를 만들어 승리하세요!</li>
+            <li><strong>진행:</strong> 앤티 베팅 → <code>PREFLOP</code> → <code>FLOP</code>(3장) → <code>TURN</code>(1장) → <code>RIVER</code>(1장) → <strong>쇼다운</strong></li>
+            <li><strong>레이즈:</strong> 입력칸에 원하는 추가 금액을 적고 <strong>레이즈</strong>를 누르면 자유롭게 올릴 수 있습니다! (비워두면 기본 앤티/판돈)</li>
+            <li><strong>배당:</strong> 1:1 딜러전 승리 시 팟의 <strong>2배</strong> 지급 / 멀티는 팟 독식(무승부 시 균등 분배).</li>
+          </ul>
+          <div class="rule-table">
+            <div class="rt-row"><span>1. 로열 플러시</span><strong>같은 무늬 A-K-Q-J-10</strong></div>
+            <div class="rt-row"><span>2. 스트레이트 플러시</span><strong>같은 무늬 연속 5장</strong></div>
+            <div class="rt-row"><span>3. 포카드</span><strong>같은 숫자 4장</strong></div>
+            <div class="rt-row"><span>4. 풀하우스</span><strong>트리플 + 원페어</strong></div>
+            <div class="rt-row"><span>5. 플러시</span><strong>같은 무늬 5장</strong></div>
+            <div class="rt-row"><span>6. 스트레이트</span><strong>연속 숫자 5장 (A-2-3-4-5 가능)</strong></div>
+            <div class="rt-row"><span>7. 트리플</span><strong>같은 숫자 3장</strong></div>
+            <div class="rt-row"><span>8. 투페어</span><strong>같은 숫자 2쌍</strong></div>
+            <div class="rt-row"><span>9. 원페어</span><strong>같은 숫자 1쌍</strong></div>
+            <div class="rt-row"><span>10. 하이카드</span><strong>가장 높은 숫자 카드</strong></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 보스 키(위장 화면) 오버레이: ` 키로 토글 -->
+  <div id="bossOverlay" class="boss-overlay hidden">
+    <!-- 1. Excel 모드 -->
+    <div id="bossExcel" class="boss-screen boss-excel">
+      <div class="xl-titlebar">2026_4분기_실적정리.xlsx - Excel</div>
+      <div class="xl-ribbon">
+        <span>파일</span><span class="xl-active">홈</span><span>삽입</span><span>페이지 레이아웃</span><span>수식</span><span>데이터</span><span>검토</span><span>보기</span>
+      </div>
+      <div class="xl-formula">
+        <span class="xl-cell-ref">C4</span>
+        <span class="xl-fx">fx</span>
+        <span class="xl-fval">=SUM(C2:C3)*1.08</span>
+      </div>
+      <div class="xl-grid" id="xlGrid"></div>
+      <div class="xl-bottom">
+        <span class="xl-tab active">매출 요약</span>
+        <span class="xl-tab">비용 내역</span>
+        <span class="xl-tab">예산 대비</span>
+      </div>
+    </div>
+
+    <!-- 2. VS Code 모드 -->
+    <div id="bossVscode" class="boss-screen boss-vscode hidden">
+      <div class="vs-titlebar">app.service.ts — royal-workspace — Visual Studio Code</div>
+      <div class="vs-main">
+        <div class="vs-sidebar">
+          <div class="vs-exp-title">EXPLORER</div>
+          <div class="vs-file">▾ src</div>
+          <div class="vs-file indent active">TS app.service.ts</div>
+          <div class="vs-file indent">TS auth.guard.ts</div>
+          <div class="vs-file indent">TS db.config.ts</div>
+          <div class="vs-file">{ } package.json</div>
+          <div class="vs-file">MD README.md</div>
+        </div>
+        <div class="vs-editor">
+          <div class="vs-tabbar"><span class="vs-tab active">app.service.ts</span><span class="vs-tab">db.config.ts</span></div>
+          <pre class="vs-code"><code><span class="vs-kw">import</span> { Injectable, Logger } <span class="vs-kw">from</span> <span class="vs-str">'@nestjs/common'</span>;
+<span class="vs-kw">import</span> { ConfigService } <span class="vs-kw">from</span> <span class="vs-str">'@nestjs/config'</span>;
+
+<span class="vs-cm">/**
+ * 분기별 정산 데이터 집계 서비스
+ * 마지막 동기화: 2026-12-29 09:42 KST
+ */</span>
+@Injectable()
+<span class="vs-kw">export class</span> <span class="vs-ty">ReportService</span> {
+  <span class="vs-kw">private readonly</span> logger = <span class="vs-kw">new</span> <span class="vs-ty">Logger</span>(ReportService.name);
+
+  <span class="vs-kw">constructor</span>(<span class="vs-kw">private readonly</span> config: <span class="vs-ty">ConfigService</span>) {}
+
+  <span class="vs-kw">async</span> calculateMonthlySummary(month: <span class="vs-ty">string</span>): <span class="vs-ty">Promise</span>&lt;SummaryDto&gt; {
+    <span class="vs-kw">const</span> rows = <span class="vs-kw">await this</span>.fetchNormalizedRows(month);
+    <span class="vs-kw">const</span> total = rows.reduce((acc, row) =&gt; acc + row.amount, <span class="vs-num">0</span>);
+    <span class="vs-kw">const</span> avg = rows.length ? total / rows.length : <span class="vs-num">0</span>;
+    <span class="vs-kw">return</span> { month, count: rows.length, total, avg };
+  }
+}</code></pre>
+        </div>
+      </div>
+      <div class="vs-status">main* · TypeScript · UTF-8 · LF · Ln 14, Col 28</div>
+    </div>
+
+    <!-- 3. ChatGPT 모드 -->
+    <div id="bossGpt" class="boss-screen boss-gpt hidden">
+      <div class="gpt-sidebar">
+        <div class="gpt-new">+ 새 채팅</div>
+        <div class="gpt-hist active">분기 보고서 문장 다듬기</div>
+        <div class="gpt-hist">SQL JOIN 성능 최적화</div>
+        <div class="gpt-hist">회의록 핵심 요약 요청</div>
+        <div class="gpt-hist">엑셀 VLOOKUP 오류 해결</div>
+      </div>
+      <div class="gpt-main">
+        <div class="gpt-top">ChatGPT 4o</div>
+        <div class="gpt-chat">
+          <div class="gpt-msg user">이번 주 주간 보고서에 넣을 핵심 성과 3줄로 깔끔하게 정리해줘.</div>
+          <div class="gpt-msg ai">
+            <p>아래와 같이 간결하게 정리해 보았습니다:</p>
+            <ol>
+              <li>데이터 동기화 응답 지연을 34% 단축하여 대시보드 로딩 속도를 개선했습니다.</li>
+              <li>모바일 해상도 레이아웃 오류 4건을 수정하고 크로스 브라우저 테스트를 완료했습니다.</li>
+              <li>다음 주 월요일까지 정산 리포트 자동 추출 스크립트 배포를 마무리할 예정입니다.</li>
+            </ol>
+          </div>
+        </div>
+        <div class="gpt-input-bar">메시지를 입력하세요...</div>
+      </div>
+    </div>
+
+    <!-- 우하단 미니 전환 버튼 (티 안 나게 작게) -->
+    <div class="boss-switch">
+      <button type="button" class="bs-btn active" data-boss="excel">Excel</button>
+      <button type="button" class="bs-btn" data-boss="vscode">VS Code</button>
+      <button type="button" class="bs-btn" data-boss="gpt">ChatGPT</button>
+    </div>
+  </div>
+
+  <!-- 1월 1일 새해 세뱃돈 이벤트 사전 공지 모달 -->
+  <div class="modal-backdrop hidden" id="nyNoticeModal" role="dialog" aria-modal="true">
+    <div class="modal-card ny-notice-card">
+      <div class="ny-notice-badge">🎊 SPECIAL EVENT</div>
+      <h3>1월 1일 새해 세뱃돈 이벤트!</h3>
+      <p class="ny-notice-text">
+        <strong>1월 1일(KST)</strong> 당일 접속하는 <strong>모든 분께</strong><br>
+        1인 1회 랜덤 세뱃돈 <strong class="ny-gold">100만 ~ 최대 3조 칩</strong>을 드립니다!
+      </p>
+      <p class="ny-notice-sub">당일 상단에 뜨는 <b>[🧧 세뱃돈 뽑기]</b> 버튼을 눌러 받아가세요.</p>
+      <div class="ny-notice-actions">
+        <button type="button" class="sec-btn" id="nyNoticeDismissBtn">다시 보지 않기</button>
+        <button type="button" class="gold-btn" id="nyNoticeCloseBtn">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="avatar-art.js?v=20261231u"></script>
+  <script src="seoul-plaza.js?v=20261231u"></script>
+  <script src="game.js?v=20261231u"></script>
 </body>
 </html>
