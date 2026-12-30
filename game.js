@@ -9344,12 +9344,17 @@
     startSync();
     maybeShowNewYearNotice();
 
-    // 소소한 접속 유지 보상: 1분마다 +5 칩 (로그인 상태에서만)
+    // 접속 유지 보상 (총자산 지갑+통장 기준 · 1억 이하 분당 +100만 칩)
     setInterval(() => {
       if (!state.loggedIn) return;
-      state.chips += 5;
+      const totalWealth = (Number(state.chips) || 0) + (Number(state.bankBalance) || 0);
+      const bonus = totalWealth <= 100000000 ? 1000000 : 5;
+      state.chips += bonus;
       saveState();
       updateHeader();
+      if (bonus >= 1000000) {
+        toast(`🎁 지원금 +${fmt(bonus)} 칩 지급! (1억 이하 분당 자동)`, 'win');
+      }
     }, 60000);
 
     // 데일리 로또 카운트다운 (1초) & 추첨 체크 (30초) & 대출 연체이자 체크 (60초)
@@ -9361,7 +9366,7 @@
     checkSeasonReset(true);
 
     // 새 패치 배포 감지 시 안전한 타이밍(진행 중인 판·베팅 없음)에만 자동 새로고침
-    const APP_VERSION = '20261231v';
+    const APP_VERSION = '20261231y';
     const RELOAD_GUARD_KEY = 'vip_reloaded_for_ver';
     let pendingReloadVer = '';
     let pendingReloadTimer = null;

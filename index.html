@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.min.css" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20261231v" />
+  <link rel="stylesheet" href="style.css?v=20261231y" />
 </head>
 <body>
   <!-- 전체화면 축하 이펙트 캔버스 & 빅윈 배너 -->
@@ -1117,15 +1117,18 @@
           <button type="button" class="rtab-btn" data-rule="hilo">하이로우</button>
           <button type="button" class="rtab-btn" data-rule="poker">포커</button>
           <button type="button" class="rtab-btn" data-rule="holdem">홀덤</button>
+          <button type="button" class="rtab-btn" data-rule="vipwheel">👑 VVIP 룸</button>
         </div>
 
         <div class="rules-panel active" id="rule-lobby">
           <ul class="rule-list">
             <li><strong>가상 칩 전용:</strong> 현금 결제·환전이 없는 100% 무료 가상 칩 게임입니다.</li>
-            <li><strong>계정 동기화:</strong> 입장 시 닉네임+비밀번호로 로그인하면 PC·모바일 간 칩과 등급이 자동 저장됩니다.</li>
-            <li><strong>로비 이동:</strong> <code>WASD</code> / 방향키 / 바닥 클릭. 테이블 클릭 또는 <code>E</code>키로 입장, <code>ESC</code>로 복귀.</li>
-            <li><strong>알바 (노가다):</strong> 파산 구제는 없습니다! 접속 유지 시 1분마다 <code>+5 칩</code>, 빨리 벌려면 오른쪽 <code>알바</code> 탭을 클릭하세요.</li>
-            <li><strong>위장 키(보스 키):</strong> 키보드 왼쪽 위 <code>`</code> 키를 누르면 즉시 Excel / VS Code / ChatGPT 화면으로 위장(+자동 음소거)됩니다. 다시 <code>`</code>를 누르면 복귀!</li>
+            <li><strong>계정 동기화:</strong> 입장 시 닉네임+비밀번호로 로그인하면 PC·모바일 간 칩·통장·등급이 자동 저장됩니다.</li>
+            <li><strong>로비 이동:</strong> <code>WASD</code> / 방향키 / 바닥 클릭. 테이블 클릭 또는 <code>E</code>키로 입장, <code>ESC</code>로 복귀. (게임·서울역 입장 유저는 로비에서 숨김)</li>
+            <li><strong>은행/알바 &amp; 통장:</strong> <code>은행/알바</code> 탭의 <strong>VIP 금고 통장</strong>은 수수료 0%·베팅 보호 금고이며 랭킹에서 <code>합산</code>/<code>지갑만</code> 전환 가능합니다.</li>
+            <li><strong>VIP 대출:</strong> <code>100 ~ 1,000,000 칩</code> (+10% 이자, 1시간마다 +2% 연체 · 상한 1,000만). 채무 중에는 <strong>[채무자]</strong> 고정, <strong>수익의 30% 강제 자동 상환</strong>, 상점/뿌리기/후원/통장 입금이 제한됩니다.</li>
+            <li><strong>후원 &amp; 서울역:</strong> 랭킹 원격 후원은 하루 <code>1,000만 칩</code> 한도, <strong>🚉 서울역</strong> 직접 동냥/후원은 <strong>무제한</strong>입니다.</li>
+            <li><strong>위장 키(보스 키):</strong> 키보드 왼쪽 위 <code>`</code> 키를 누르면 즉시 Excel / VS Code / ChatGPT 화면으로 위장(+자동 음소거)됩니다.</li>
           </ul>
         </div>
 
@@ -1171,13 +1174,14 @@
         <div class="rules-panel" id="rule-horse">
           <ul class="rule-list">
             <li><strong>목표:</strong> 6마리 출주마 중 <strong>1등으로 결승선을 통과할 말</strong>을 맞히세요. (여러 마리 동시 베팅 가능)</li>
-            <li><strong>컨디션 &amp; 변동 배당:</strong> 매 경기마다 컨디션과 배당률(<code>1.3x ~ 20.0x</code>)이 새로 추첨됩니다. 모든 말의 이론 환급률은 동일하게 <strong>~94%</strong>로 공정하게 계산됩니다.</li>
+            <li><strong>2등 환급 (연승 보너스):</strong> 내가 건 말이 <strong>2등</strong>으로 들어오면 베팅금의 <strong>0.5배(절반)</strong>를 환급합니다!</li>
+            <li><strong>컨디션 &amp; 변동 배당:</strong> 매 경기마다 컨디션과 배당률(<code>1.3x ~ 20.0x</code>)이 새로 추첨되며, 컨디션 격차를 완화해 역전 우승이 자주 나오도록 조정했습니다. (이론 환급률 ~94%)</li>
             <li><strong>각질(러닝 스타일):</strong> <code>선행형</code>(초반 질주) · <code>안정형</code>(꾸준한 정배 성향) · <code>추입형</code>(막판 역전 스퍼트) · <code>기복형</code>(대박 아니면 꼴찌)</li>
           </ul>
           <div class="rule-table">
-            <div class="rt-row"><span>🔥최상 (정배 성향)</span><strong>평균 ~3.1x (승률 ~32%)</strong></div>
-            <div class="rt-row"><span>⚡좋음 / ➖보통</span><strong>평균 ~5.5x / ~10.4x</strong></div>
-            <div class="rt-row"><span>💤저조 (역배 성향)</span><strong>평균 ~17.8x (승률 ~5.8%)</strong></div>
+            <div class="rt-row"><span>1등 적중</span><strong>말별 변동 배당 (1.3x ~ 20.0x)</strong></div>
+            <div class="rt-row"><span>2등 진입</span><strong>베팅금의 0.5x (절반 환급)</strong></div>
+            <div class="rt-row"><span>컨디션 가중치</span><strong>🔥최상 28~36 · ⚡좋음 20~26 · ➖보통 14~18 · 💤저조 10~14</strong></div>
           </div>
         </div>
 
@@ -1198,7 +1202,8 @@
         <div class="rules-panel" id="rule-slots">
           <ul class="rule-list">
             <li><strong>목표:</strong> 3개의 릴이 멈췄을 때 같은 그림 3개를 맞추세요. (1·2번 릴이 같으면 리치 연출!)</li>
-            <li><strong>AUTO SPIN (잠수):</strong> 켜두면 자동으로 계속 스핀하며 <code>7️⃣7️⃣7️⃣</code> 당첨 시 상단 JACKPOT을 독식합니다.</li>
+            <li><strong>전체 공유 잭팟:</strong> 상단 <code>JACKPOT</code>은 모든 유저 베팅금의 <strong>2%가 실시간 합산</strong>되는 공유 풀입니다. <code>7️⃣7️⃣7️⃣</code> 당첨자가 전액을 독식하면 풀이 <strong>0 칩으로 초기화</strong>되며 전체 화면 축하 연출이 터집니다!</li>
+            <li><strong>AUTO SPIN (잠수):</strong> 켜두면 자동으로 계속 스핀합니다.</li>
           </ul>
           <div class="rule-table">
             <div class="rt-row"><span>7️⃣ 7️⃣ 7️⃣</span><strong>JACKPOT 전액</strong></div>
@@ -1242,8 +1247,9 @@
           <ul class="rule-list">
             <li><strong>목표:</strong> 내 카드 2장과 공용 카드 5장(총 7장)으로 <strong>최고의 5장 족보</strong>를 만들어 승리하세요!</li>
             <li><strong>진행:</strong> 앤티 베팅 → <code>PREFLOP</code> → <code>FLOP</code>(3장) → <code>TURN</code>(1장) → <code>RIVER</code>(1장) → <strong>쇼다운</strong></li>
-            <li><strong>레이즈:</strong> 입력칸에 원하는 추가 금액을 적고 <strong>레이즈</strong>를 누르면 자유롭게 올릴 수 있습니다! (비워두면 기본 앤티/판돈)</li>
-            <li><strong>배당:</strong> 1:1 딜러전 승리 시 팟의 <strong>2배</strong> 지급 / 멀티는 팟 독식(무승부 시 균등 분배).</li>
+            <li><strong>레이즈 / 절반 / ALL-IN:</strong> 1:1 딜러전·멀티 모두 원하는 금액 직접 입력, <strong>절반</strong>, <strong>ALL-IN</strong> 버튼을 지원합니다. (상한 최대 100조 / 보유 지갑 전액)</li>
+            <li><strong>멀티 방 &amp; 사이드 팟:</strong> 커스텀 판돈·비밀번호 방 생성 가능! 소액 올인 시 초과 베팅분은 자동 반환(사이드 팟 정산)되며, 좌석에 라운드 누적 베팅액이 표시됩니다.</li>
+            <li><strong>배당:</strong> 1:1 딜러전 승리 시 팟의 <strong>2배</strong> 지급 / 멀티는 팟 독식(무승부 시 균등 분배, 남는 1칩은 첫 승자 지급).</li>
           </ul>
           <div class="rule-table">
             <div class="rt-row"><span>1. 로열 플러시</span><strong>같은 무늬 A-K-Q-J-10</strong></div>
@@ -1256,6 +1262,20 @@
             <div class="rt-row"><span>8. 투페어</span><strong>같은 숫자 2쌍</strong></div>
             <div class="rt-row"><span>9. 원페어</span><strong>같은 숫자 1쌍</strong></div>
             <div class="rt-row"><span>10. 하이카드</span><strong>가장 높은 숫자 카드</strong></div>
+          </div>
+        </div>
+
+        <div class="rules-panel" id="rule-vipwheel">
+          <ul class="rule-list">
+            <li><strong>입장 조건:</strong> <strong>총자산(지갑 + 통장) 100억 이상</strong>만 입장 가능 · 최소 베팅 <strong>1억 칩</strong></li>
+            <li><strong>🚀 골든 로켓 (크래시):</strong> 발사 후 실시간으로 오르는 배율이 폭발하기 전에 <strong>캐시아웃</strong>하세요! (자동 목표 배율 설정 가능)</li>
+            <li><strong>💎 다이아 마인 (5×5):</strong> 지뢰 개수(3/5/10/15/20개)를 고르고 다이아를 열 때마다 배율 상승. 1칸 이상 열면 언제든 <strong>익절</strong> 가능!</li>
+            <li><strong>🎡 다이아휠:</strong> 원하는 배율·확률을 골라 돌리는 하이롤러 룰렛입니다.</li>
+          </ul>
+          <div class="rule-table">
+            <div class="rt-row"><span>다이아휠 x2 / x5</span><strong>48% / 19%</strong></div>
+            <div class="rt-row"><span>다이아휠 x10 / x50</span><strong>9.5% / 1.8%</strong></div>
+            <div class="rt-row"><span>빅윈 공지</span><strong>5x~10x+ 또는 10억+ 적중 시 전체 채팅 공지</strong></div>
           </div>
         </div>
       </div>
@@ -1377,8 +1397,8 @@
   <!-- 토스트 -->
   <div class="toast-container" id="toastContainer"></div>
 
-  <script src="avatar-art.js?v=20261231v"></script>
-  <script src="seoul-plaza.js?v=20261231v"></script>
-  <script src="game.js?v=20261231v"></script>
+  <script src="avatar-art.js?v=20261231y"></script>
+  <script src="seoul-plaza.js?v=20261231y"></script>
+  <script src="game.js?v=20261231y"></script>
 </body>
 </html>
