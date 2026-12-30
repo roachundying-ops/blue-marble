@@ -81,6 +81,10 @@
     buildBoardDOM();
     renderDice(1, 1);
     bindEvents();
+    checkAppVersion();
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') checkAppVersion();
+    });
 
     // 저장된 닉네임 복원
     const savedName = localStorage.getItem('bm_nickname');
@@ -1535,6 +1539,35 @@
 
   function clone(obj) {
     return JSON.parse(JSON.stringify(obj));
+  }
+
+  /* ---- Auto Latest-Version Check (GitHub Pages cache bypass) ---- */
+  async function checkAppVersion() {
+    // file:// 로컬 실행 시에는 건너뜀
+    if (window.location.protocol === 'file:') return;
+    const localVersion = window.BM_APP_VERSION;
+    if (!localVersion) return;
+    try {
+      const res = await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      const remoteVersion = data && data.version;
+      if (!remoteVersion || remoteVersion === localVersion) return;
+
+      // 무한 새로고침 방지
+      const guardKey = `bm_reloaded_${remoteVersion}`;
+      if (sessionStorage.getItem(guardKey)) return;
+      sessionStorage.setItem(guardKey, '1');
+
+      showToast('새 버전이 감지되었습니다! 최신 버전으로 새로고침합니다...');
+      setTimeout(() => {
+        const url = new URL(window.location.href);
+        url.searchParams.set('v', remoteVersion);
+        window.location.replace(url.toString());
+      }, 900);
+    } catch (_) {
+      // 오프라인/네트워크 일시 오류는 무시
+    }
   }
 
   document.addEventListener('DOMContentLoaded', init);
