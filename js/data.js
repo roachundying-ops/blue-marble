@@ -60,10 +60,18 @@ const BM_TEAMS = {
 };
 
 const BM_TOKENS = [
-  { id: 'hat',  emoji: '🎩', label: '탑햇',   color: '#c0392b' },
-  { id: 'car',  emoji: '🚗', label: '스포츠카', color: '#2471a3' },
-  { id: 'ship', emoji: '⛵', label: '요트',   color: '#1e8449' },
-  { id: 'dog',  emoji: '🐶', label: '강아지', color: '#d68910' },
+  { id: 'hat',     emoji: '🎩', label: '탑햇',     color: '#c0392b' },
+  { id: 'car',     emoji: '🚗', label: '스포츠카', color: '#2471a3' },
+  { id: 'ship',    emoji: '⛵', label: '요트',     color: '#1e8449' },
+  { id: 'dog',     emoji: '🐶', label: '강아지',   color: '#d68910' },
+  { id: 'cat',     emoji: '🐱', label: '고양이',   color: '#e84393' },
+  { id: 'fox',     emoji: '🦊', label: '여우',     color: '#e67e22' },
+  { id: 'penguin', emoji: '🐧', label: '펭귄',     color: '#2c3e50' },
+  { id: 'dino',    emoji: '🦖', label: '공룡',     color: '#16a085' },
+  { id: 'rocket',  emoji: '🚀', label: '로켓',     color: '#6c5ce7' },
+  { id: 'crown',   emoji: '👑', label: '왕관',     color: '#b7950b' },
+  { id: 'robot',   emoji: '🤖', label: '로봇',     color: '#5d6d7e' },
+  { id: 'dragon',  emoji: '🐉', label: '드래곤',   color: '#8e44ad' },
 ];
 
 const BM_GROUP_COLORS = {

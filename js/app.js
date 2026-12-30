@@ -757,9 +757,14 @@
   function finishDeferredEvents(otherEvents, builtEvents) {
     // 모든 displayPos를 최종 실제 위치로 맞춤
     viewState.players.forEach((p) => { displayPos[p.id] = p.pos; });
-    otherEvents.forEach((ev) => {
-      if (ev.type === 'sound') soundFX.play(ev.sound);
-      else if (ev.type === 'toast') showToast(ev.text);
+      otherEvents.forEach((ev) => {
+      if (ev.type === 'sound') {
+        soundFX.play(ev.sound);
+        if (ev.sound === 'pay') triggerBoardEffect('board-shake');
+        if (ev.sound === 'island') showCenterBanner('🌴 무인도 행!', 'danger');
+      } else if (ev.type === 'toast') {
+        showToast(ev.text);
+      }
     });
     renderGame();
     builtEvents.forEach((ev) => playBuiltAnimation(ev.tileId, ev.level, ev.label));
@@ -831,10 +836,66 @@
     callout.textContent = `${getBuildingIcons(level, tile)} ${label || '건설 완료!'}`;
     tileEl.appendChild(callout);
 
+    // 충격파 링 효과
+    const wave = document.createElement('div');
+    wave.className = 'tile-shockwave';
+    tileEl.appendChild(wave);
+    setTimeout(() => wave.remove(), 700);
+
+    // 랜드마크 완공 시 컨페티 + 보드 황금 플래시 + 중앙 배너!
+    if (level >= 4) {
+      triggerBoardEffect('landmark-flash');
+      spawnConfetti(34);
+      showCenterBanner(`🏛️ ${tile.landmark ? tile.landmark.name : '랜드마크'} 완공!`);
+    } else if (level >= 3) {
+      triggerBoardEffect('board-shake');
+      spawnConfetti(14);
+      showCenterBanner(`🏨 ${tile.name} 호텔!`);
+    } else if (level >= 1) {
+      triggerBoardEffect('board-shake');
+    }
+
     setTimeout(() => {
       tileEl.classList.remove('just-built');
       callout.remove();
     }, 1550);
+  }
+
+  function triggerBoardEffect(cls) {
+    const board = $('#board');
+    if (!board) return;
+    board.classList.remove(cls);
+    void board.offsetWidth;
+    board.classList.add(cls);
+    setTimeout(() => board.classList.remove(cls), 900);
+  }
+
+  function showCenterBanner(text, kind = '') {
+    const layer = $('#emoji-burst-layer');
+    if (!layer) return;
+    const banner = document.createElement('div');
+    banner.className = `center-fx-banner ${kind}`;
+    banner.textContent = text;
+    layer.appendChild(banner);
+    setTimeout(() => banner.remove(), 1400);
+  }
+
+  function spawnConfetti(count = 26) {
+    const layer = $('#emoji-burst-layer');
+    if (!layer) return;
+    const colors = ['#ffe169', '#ff6b6b', '#4ecdc4', '#ffffff', '#f59e0b', '#38bdf8'];
+    for (let i = 0; i < count; i++) {
+      const p = document.createElement('div');
+      p.className = 'confetti-piece';
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+      const dist = 70 + Math.random() * 170;
+      p.style.setProperty('--tx', `${Math.round(Math.cos(angle) * dist)}px`);
+      p.style.setProperty('--ty', `${Math.round(Math.sin(angle) * dist - 40)}px`);
+      p.style.setProperty('--rot', `${Math.round((Math.random() - 0.5) * 720)}deg`);
+      p.style.background = colors[i % colors.length];
+      layer.appendChild(p);
+      setTimeout(() => p.remove(), 1200);
+    }
   }
 
   /* ---- Render Waiting Room ---- */
@@ -1274,6 +1335,10 @@
       d2El.classList.add('settled');
       soundFX.play('dice_land');
       resEl.textContent = `${final1} + ${final2} = ${final1 + final2}${isDouble ? '  ✨ 더블!' : ''}`;
+      if (isDouble) {
+        showCenterBanner('✨ DOUBLE! 한 번 더!');
+        spawnConfetti(16);
+      }
 
       if (typeof onDone === 'function') {
         diceAnimTimer = setTimeout(() => {

@@ -53,11 +53,11 @@ button {
   cursor: pointer;
   border: none;
   background: none;
-  transition: transform 0.12s ease, background 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease;
+  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease;
 }
 
 button:active:not(:disabled) {
-  transform: translateY(1px) scale(0.98);
+  transform: translateY(2px) scale(0.95);
 }
 
 button:disabled {
@@ -298,8 +298,8 @@ input[type="text"]:focus {
 
 .token-picker {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
 }
 
 .token-option {
@@ -1824,8 +1824,123 @@ input[type="text"]:focus {
 }
 
 @keyframes modalPop {
-  from { opacity: 0; transform: scale(0.92) translateY(8px); }
-  to { opacity: 1; transform: scale(1) translateY(0); }
+  0% { opacity: 0; transform: scale(0.84) translateY(18px); }
+  70% { opacity: 1; transform: scale(1.03) translateY(-2px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* ==================== MODOO MARBLE JUICE & FX ==================== */
+.board.board-shake {
+  animation: boardShake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+.board.landmark-flash {
+  animation: landmarkBoardFlash 0.85s ease-out;
+}
+
+@keyframes boardShake {
+  0%, 100% { transform: translate(0, 0); }
+  15% { transform: translate(-6px, 3px); }
+  30% { transform: translate(6px, -3px); }
+  45% { transform: translate(-4px, -2px); }
+  60% { transform: translate(4px, 2px); }
+  75% { transform: translate(-2px, 1px); }
+}
+
+@keyframes landmarkBoardFlash {
+  0% { box-shadow: 0 0 0 4px #1d1009, 0 0 0 12px rgba(255, 220, 90, 0.95), 0 0 70px rgba(255, 210, 60, 0.85); }
+  100% { box-shadow: 0 0 0 4px #1d1009, var(--shadow-lg); }
+}
+
+.tile-buildings.building-pop {
+  animation: buildingSlam 0.72s cubic-bezier(0.22, 1.45, 0.36, 1);
+}
+
+@keyframes buildingSlam {
+  0% { transform: scale(0.3, 0.3) translateY(-38px); opacity: 0; }
+  38% { transform: scale(1.35, 0.72) translateY(3px); opacity: 1; }
+  58% { transform: scale(0.88, 1.24) translateY(-8px); }
+  78% { transform: scale(1.08, 0.94) translateY(1px); }
+  100% { transform: scale(1, 1) translateY(0); }
+}
+
+.tile-shockwave {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 3px solid #ffe169;
+  pointer-events: none;
+  z-index: 12;
+  transform: translate(-50%, -50%) scale(0.4);
+  animation: shockwaveExpand 0.65s ease-out forwards;
+}
+
+@keyframes shockwaveExpand {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(0.4); border-width: 4px; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(4.2); border-width: 1px; }
+}
+
+/* Dramatic DOUBLE! / LANDMARK! center banner */
+.center-fx-banner {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 8px 22px;
+  border-radius: 999px;
+  font-size: clamp(1.1rem, 2.5vw, 1.65rem);
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #2b1800;
+  background: linear-gradient(135deg, #fff5b8 0%, #f5c342 55%, #d9911a 100%);
+  border: 3px solid #fffdf0;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45), 0 0 28px rgba(255, 220, 90, 0.9);
+  pointer-events: none;
+  z-index: 25;
+  white-space: nowrap;
+  animation: fxBannerPop 1.35s cubic-bezier(0.22, 1.4, 0.36, 1) forwards;
+}
+
+.center-fx-banner.danger {
+  color: #fff;
+  background: linear-gradient(135deg, #e74c3c 0%, #b8322a 100%);
+  border-color: #ffd6d2;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45), 0 0 28px rgba(231, 76, 60, 0.85);
+}
+
+@keyframes fxBannerPop {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.35) rotate(-8deg); }
+  18% { opacity: 1; transform: translate(-50%, -50%) scale(1.18) rotate(2deg); }
+  32% { transform: translate(-50%, -50%) scale(1) rotate(0deg); }
+  80% { opacity: 1; transform: translate(-50%, -54%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -72%) scale(0.92); }
+}
+
+/* Confetti Burst Particles */
+.confetti-piece {
+  position: absolute;
+  top: 48%;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 24;
+  animation: confettiFly 1.15s cubic-bezier(0.16, 0.84, 0.44, 1) forwards;
+}
+
+@keyframes confettiFly {
+  0% { opacity: 1; transform: translate(0, 0) scale(1) rotate(0deg); }
+  100% { opacity: 0; transform: translate(var(--tx), var(--ty)) scale(0.45) rotate(var(--rot)); }
+}
+
+/* Active player strip glossy highlight */
+.player-strip .player-card.active-turn {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 18px rgba(217, 164, 65, 0.38), 0 0 0 2px var(--gold);
 }
 
 .modal-close-btn {
