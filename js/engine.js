@@ -353,6 +353,25 @@ class GameEngine {
   }
 
   /* ---- 주사위 굴리기 ---- */
+  // 게이지 파워에 따른 아주 미세한 확률 보정 (75% 완전 랜덤 / 25% 구간 살짝 선호)
+  rollDiceWithSubtleControl(power) {
+    const rollPair = () => ({
+      d1: Math.floor(Math.random() * 6) + 1,
+      d2: Math.floor(Math.random() * 6) + 1,
+    });
+    const inTargetZone = (sum) => {
+      if (power <= 35) return sum <= 6;
+      if (power <= 70) return sum >= 6 && sum <= 8;
+      return sum >= 8;
+    };
+
+    const first = rollPair();
+    if (Math.random() < 0.25 && !inTargetZone(first.d1 + first.d2)) {
+      return rollPair(); // 딱 한 번만 다시 굴려 미세하게 보정
+    }
+    return first;
+  }
+
   rollDice(playerId, power = 50) {
     if (this.state.phase !== 'playing') return { ok: false };
     const current = this.getCurrentPlayer();
@@ -361,8 +380,7 @@ class GameEngine {
     if (current.spaceReady) return { ok: false, error: '우주여행으로 이동할 칸을 선택하세요.' };
 
     const safePower = Math.max(5, Math.min(100, Math.round(Number(power) || 50)));
-    const d1 = Math.floor(Math.random() * 6) + 1;
-    const d2 = Math.floor(Math.random() * 6) + 1;
+    const { d1, d2 } = this.rollDiceWithSubtleControl(safePower);
     const isDouble = d1 === d2;
     const total = d1 + d2;
     this.state.dice = [d1, d2];

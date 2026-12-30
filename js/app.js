@@ -1097,10 +1097,14 @@
   }
 
   function updateGaugeDOM(pct) {
+    const rounded = Math.round(pct);
     const fill = $('#dice-gauge-fill');
     const txt = $('#dice-gauge-pct');
-    if (fill) fill.style.width = `${Math.round(pct)}%`;
-    if (txt) txt.textContent = `${Math.round(pct)}%`;
+    if (fill) fill.style.width = `${rounded}%`;
+    if (txt) {
+      const zone = rounded <= 35 ? '약함' : rounded <= 70 ? '보통' : '강함';
+      txt.textContent = rounded > 0 ? `${rounded}% · ${zone}` : '0%';
+    }
   }
 
   function startGaugeCharge() {
