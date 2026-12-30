@@ -9366,7 +9366,7 @@
     checkSeasonReset(true);
 
     // 새 패치 배포 감지 시 안전한 타이밍(진행 중인 판·베팅 없음)에만 자동 새로고침
-    const APP_VERSION = '20270101a';
+    const APP_VERSION = '20270101b';
     const RELOAD_GUARD_KEY = 'vip_reloaded_for_ver';
     let pendingReloadVer = '';
     let pendingReloadTimer = null;
