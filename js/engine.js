@@ -1,0 +1,713 @@
+/* ============================================================
+   브루마블 온라인 — 호스트 권한 게임 규칙 엔진 (Pure State Machine)
+   방장(Host)만 상태를 변경하고, 모든 클라이언트에 스냅샷과 이벤트를 브로드캐스트합니다.
+   ============================================================ */
+
+class GameEngine {
+  constructor() {
+    this.state = this.createLobbyState();
+  }
+
+  createLobbyState() {
+    return {
+      phase: 'lobby', // 'lobby' | 'playing' | 'ended'
+      players: [],    // { id, name, tokenId, color, emoji, money, pos, islandTurns, escapeCards, spaceReady, bankrupt, isHost }
+      properties: {}, // tileId -> { ownerId, level (0=땅, 1=별장, 2=빌딩, 3=호텔), invested }
+      welfareFund: 0,
+      turnIndex: 0,
+      doublesCount: 0,
+      dice: [1, 1],
+      pendingAction: null, // null | { type, playerId, ... }
+      turnNumber: 1,
+      logs: [],
+      winnerId: null,
+      rankings: [],
+    };
+  }
+
+  addLog(text, kind = 'normal') {
+    this.state.logs.unshift({
+      id: Date.now() + Math.random(),
+      text,
+      kind,
+      turn: this.state.turnNumber,
+    });
+    if (this.state.logs.length > 80) this.state.logs.length = 80;
+  }
+
+  getPlayer(id) {
+    return this.state.players.find((p) => p.id === id) || null;
+  }
+
+  getCurrentPlayer() {
+    if (!this.state.players.length) return null;
+    return this.state.players[this.state.turnIndex] || null;
+  }
+
+  getActivePlayers() {
+    return this.state.players.filter((p) => !p.bankrupt);
+  }
+
+  addPlayer({ id, name, tokenId, isHost = false }) {
+    if (this.state.phase !== 'lobby') return { ok: false, error: '이미 게임이 진행 중인 방입니다.' };
+    if (this.state.players.length >= BM_CONSTANTS.MAX_PLAYERS) return { ok: false, error: '방이 가득 찼습니다 (최대 4명).' };
+    if (this.getPlayer(id)) return { ok: true };
+
+    const usedTokens = new Set(this.state.players.map((p) => p.tokenId));
+    let chosen = BM_TOKENS.find((t) => t.id === tokenId && !usedTokens.has(t.id));
+    if (!chosen) chosen = BM_TOKENS.find((t) => !usedTokens.has(t.id)) || BM_TOKENS[0];
+
+    this.state.players.push({
+      id,
+      name: (name || '플레이어').trim().slice(0, 10) || '플레이어',
+      tokenId: chosen.id,
+      color: chosen.color,
+      emoji: chosen.emoji,
+      money: BM_CONSTANTS.START_MONEY,
+      pos: 0,
+      islandTurns: 0,
+      escapeCards: 0,
+      spaceReady: false,
+      bankrupt: false,
+      isHost,
+    });
+
+    return { ok: true };
+  }
+
+  removePlayer(id) {
+    const idx = this.state.players.findIndex((p) => p.id === id);
+    if (idx === -1) return;
+
+    if (this.state.phase === 'lobby') {
+      this.state.players.splice(idx, 1);
+      return;
+    }
+
+    // 게임 중 퇴장 -> 파산 처리 & 부동산 회수
+    const player = this.state.players[idx];
+    if (!player.bankrupt) {
+      player.bankrupt = true;
+      player.money = 0;
+      this.releaseProperties(player.id);
+      this.addLog(`${player.name}님이 퇴장하여 파산 처리되었습니다.`, 'danger');
+      if (this.state.pendingAction && this.state.pendingAction.playerId === player.id) {
+        this.state.pendingAction = null;
+      }
+      if (!this.checkWinner()) {
+        if (this.state.turnIndex === idx) {
+          this.advanceTurn(false);
+        }
+      }
+    }
+  }
+
+  releaseProperties(playerId) {
+    for (const key of Object.keys(this.state.properties)) {
+      if (this.state.properties[key].ownerId === playerId) {
+        delete this.state.properties[key];
+      }
+    }
+  }
+
+  startGame() {
+    if (this.state.players.length < BM_CONSTANTS.MIN_PLAYERS) {
+      return { ok: false, error: `최소 ${BM_CONSTANTS.MIN_PLAYERS}명이 모여야 시작할 수 있습니다.` };
+    }
+    this.state.phase = 'playing';
+    this.state.properties = {};
+    this.state.welfareFund = 0;
+    this.state.turnIndex = 0;
+    this.state.doublesCount = 0;
+    this.state.turnNumber = 1;
+    this.state.pendingAction = null;
+    this.state.winnerId = null;
+    this.state.rankings = [];
+    this.state.logs = [];
+    this.state.players.forEach((p) => {
+      p.money = BM_CONSTANTS.START_MONEY;
+      p.pos = 0;
+      p.islandTurns = 0;
+      p.escapeCards = 0;
+      p.spaceReady = false;
+      p.bankrupt = false;
+    });
+    this.addLog(`게임 시작! 출발 자금 ${formatMoney(BM_CONSTANTS.START_MONEY)}이 지급되었습니다.`, 'money');
+    return { ok: true, events: [{ type: 'toast', text: '게임이 시작되었습니다!' }] };
+  }
+
+  /* ---- 턴 진행 ---- */
+  advanceTurn(keepTurnForDouble = false) {
+    if (this.checkWinner()) return;
+    if (keepTurnForDouble && !this.getCurrentPlayer().bankrupt && this.getCurrentPlayer().islandTurns === 0) {
+      this.state.pendingAction = null;
+      this.addLog(`더블! ${this.getCurrentPlayer().name}님이 한 번 더 굴립니다!`, 'key');
+      return;
+    }
+    this.state.doublesCount = 0;
+    this.state.pendingAction = null;
+    let next = this.state.turnIndex;
+    for (let i = 0; i < this.state.players.length; i++) {
+      next = (next + 1) % this.state.players.length;
+      if (!this.state.players[next].bankrupt) {
+        this.state.turnIndex = next;
+        this.state.turnNumber += 1;
+        break;
+      }
+    }
+  }
+
+  calcTotalAssets(player) {
+    let assets = player.money;
+    for (const [tileId, prop] of Object.entries(this.state.properties)) {
+      if (prop.ownerId === player.id) {
+        assets += Math.round(prop.invested * BM_CONSTANTS.SELL_RATIO);
+      }
+    }
+    return assets;
+  }
+
+  checkWinner() {
+    const alive = this.getActivePlayers();
+    if (alive.length <= 1 && this.state.phase === 'playing') {
+      this.state.phase = 'ended';
+      this.state.pendingAction = null;
+      const ranked = [...this.state.players].sort((a, b) => {
+        if (a.bankrupt !== b.bankrupt) return a.bankrupt ? 1 : -1;
+        return this.calcTotalAssets(b) - this.calcTotalAssets(a);
+      });
+      this.state.rankings = ranked.map((p) => ({
+        id: p.id,
+        name: p.name,
+        emoji: p.emoji,
+        color: p.color,
+        bankrupt: p.bankrupt,
+        assets: this.calcTotalAssets(p),
+      }));
+      this.state.winnerId = ranked[0] ? ranked[0].id : null;
+      if (ranked[0]) {
+        this.addLog(`🏆 ${ranked[0].name}님이 최종 우승했습니다!`, 'key');
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /* ---- 주사위 굴리기 ---- */
+  rollDice(playerId) {
+    if (this.state.phase !== 'playing') return { ok: false };
+    const current = this.getCurrentPlayer();
+    if (!current || current.id !== playerId) return { ok: false, error: '내 턴이 아닙니다.' };
+    if (this.state.pendingAction) return { ok: false, error: '먼저 현재 선택을 완료하세요.' };
+    if (current.spaceReady) return { ok: false, error: '우주여행으로 이동할 칸을 선택하세요.' };
+
+    const d1 = Math.floor(Math.random() * 6) + 1;
+    const d2 = Math.floor(Math.random() * 6) + 1;
+    const isDouble = d1 === d2;
+    const total = d1 + d2;
+    this.state.dice = [d1, d2];
+
+    const events = [{ type: 'dice_roll', playerId, d1, d2, isDouble }];
+
+    // 무인도 처리
+    if (current.islandTurns > 0) {
+      if (current.escapeCards > 0) {
+        current.escapeCards -= 1;
+        current.islandTurns = 0;
+        this.addLog(`${current.name}님이 무인도 탈출권을 사용해 탈출합니다!`, 'key');
+        events.push({ type: 'toast', text: `${current.name}님 탈출권 사용!` });
+      } else if (isDouble) {
+        current.islandTurns = 0;
+        this.addLog(`${current.name}님이 더블(${d1}, ${d2})로 무인도를 탈출했습니다!`, 'key');
+        events.push({ type: 'sound', sound: 'double' });
+        events.push({ type: 'toast', text: `${current.name}님 더블 탈출!` });
+      } else {
+        current.islandTurns -= 1;
+        if (current.islandTurns === 0) {
+          this.addLog(`${current.name}님: [${d1}, ${d2}] — 다음 턴에 무인도를 탈출합니다.`);
+        } else {
+          this.addLog(`${current.name}님: [${d1}, ${d2}] — 무인도 휴식 (${current.islandTurns}턴 남음)`);
+        }
+        events.push({ type: 'sound', sound: 'island' });
+        this.advanceTurn(false);
+        return { ok: true, events };
+      }
+    }
+
+    // 연속 더블 체크 (3번 연속이면 무인도!)
+    if (isDouble) {
+      this.state.doublesCount += 1;
+      if (this.state.doublesCount >= 3) {
+        this.state.doublesCount = 0;
+        const from = current.pos;
+        current.pos = 8;
+        current.islandTurns = BM_CONSTANTS.ISLAND_TURNS;
+        this.addLog(`${current.name}님이 3연속 더블로 무인도로 이동했습니다!`, 'danger');
+        events.push({ type: 'move', playerId, from, to: 8, steps: 0, teleport: true });
+        events.push({ type: 'sound', sound: 'island' });
+        events.push({ type: 'toast', text: `3연속 더블! ${current.name}님 무인도행` });
+        this.advanceTurn(false);
+        return { ok: true, events };
+      }
+      events.push({ type: 'sound', sound: 'double' });
+    } else {
+      this.state.doublesCount = 0;
+    }
+
+    // 이동 처리
+    const from = current.pos;
+    const to = (from + total) % BM_CONSTANTS.BOARD_SIZE;
+    const passedStart = from + total >= BM_CONSTANTS.BOARD_SIZE;
+
+    current.pos = to;
+    this.addLog(`${current.name}님: 주사위 [${d1}, ${d2}] = ${total}칸 이동 → ${BM_BOARD[to].name}${isDouble ? ' (더블!)' : ''}`);
+    events.push({ type: 'move', playerId, from, to, steps: total, isDouble });
+
+    if (passedStart) {
+      current.money += BM_CONSTANTS.SALARY;
+      this.addLog(`${current.name}님이 출발지를 지나 월급 ${formatMoney(BM_CONSTANTS.SALARY)}을 받았습니다.`, 'money');
+      events.push({ type: 'sound', sound: 'money' });
+      events.push({ type: 'toast', text: `${current.name}님 월급 +${formatMoney(BM_CONSTANTS.SALARY)}` });
+    }
+
+    // 칸 도착 처리
+    this.resolveLanding(current, isDouble, events);
+    return { ok: true, events };
+  }
+
+  /* ---- 칸 도착 효과 ---- */
+  resolveLanding(player, wasDouble, events) {
+    const tile = BM_BOARD[player.pos];
+
+    switch (tile.type) {
+      case 'start':
+        this.advanceTurn(wasDouble);
+        return;
+
+      case 'island':
+        player.islandTurns = BM_CONSTANTS.ISLAND_TURNS;
+        this.state.doublesCount = 0;
+        this.addLog(`${player.name}님이 무인도에 갇혔습니다! (${BM_CONSTANTS.ISLAND_TURNS}턴 대기)`, 'danger');
+        events.push({ type: 'sound', sound: 'island' });
+        events.push({ type: 'toast', text: `${player.name}님 무인도 도착!` });
+        this.advanceTurn(false);
+        return;
+
+      case 'welfare':
+        if (this.state.welfareFund > 0) {
+          const got = this.state.welfareFund;
+          player.money += got;
+          this.state.welfareFund = 0;
+          this.addLog(`${player.name}님이 사회복지기금 ${formatMoney(got)}을 전액 수령했습니다!`, 'money');
+          events.push({ type: 'sound', sound: 'key' });
+          events.push({ type: 'toast', text: `${player.name}님 기금 ${formatMoney(got)} 획득!` });
+        } else {
+          this.addLog(`${player.name}님이 사회복지기금에 도착했지만 쌓인 기금이 없습니다.`);
+        }
+        this.advanceTurn(wasDouble);
+        return;
+
+      case 'fund':
+        this.chargeToFund(player, BM_CONSTANTS.WELFARE_DONATION, '사회복지기금 기부', wasDouble, events);
+        return;
+
+      case 'space':
+        player.spaceReady = true;
+        this.state.pendingAction = {
+          type: 'space_travel',
+          playerId: player.id,
+          wasDouble: false,
+        };
+        this.addLog(`${player.name}님이 우주여행에 도착! 이동할 칸을 선택하세요.`, 'key');
+        events.push({ type: 'sound', sound: 'key' });
+        return;
+
+      case 'key': {
+        const card = BM_GOLDEN_KEYS[Math.floor(Math.random() * BM_GOLDEN_KEYS.length)];
+        this.state.pendingAction = {
+          type: 'golden_key',
+          playerId: player.id,
+          card,
+          wasDouble,
+        };
+        this.addLog(`${player.name}님이 황금열쇠 [${card.title}] 뽑음!`, 'key');
+        events.push({ type: 'sound', sound: 'key' });
+        return;
+      }
+
+      case 'tourist':
+      case 'city': {
+        const prop = this.state.properties[tile.id];
+        if (!prop) {
+          // 빈 땅 구매 제안
+          this.state.pendingAction = {
+            type: 'buy_tile',
+            playerId: player.id,
+            tileId: tile.id,
+            wasDouble,
+          };
+          return;
+        }
+        if (prop.ownerId === player.id) {
+          // 내 땅: 도시면 추가 건설 제안
+          if (tile.type === 'city' && prop.level < 3) {
+            this.state.pendingAction = {
+              type: 'upgrade_tile',
+              playerId: player.id,
+              tileId: tile.id,
+              wasDouble,
+            };
+            return;
+          }
+          this.addLog(`${player.name}님이 소유한 ${tile.name}에 도착했습니다.`);
+          this.advanceTurn(wasDouble);
+          return;
+        }
+        // 남의 땅: 통행료 지불
+        const owner = this.getPlayer(prop.ownerId);
+        const toll = tile.type === 'tourist' ? tile.toll[0] : tile.toll[prop.level];
+        this.chargePlayer(player, owner, toll, tile, wasDouble, events);
+        return;
+      }
+
+      default:
+        this.advanceTurn(wasDouble);
+    }
+  }
+
+  chargeToFund(player, amount, reason, wasDouble, events) {
+    if (player.money >= amount) {
+      player.money -= amount;
+      this.state.welfareFund += amount;
+      this.addLog(`${player.name}님이 ${reason}로 ${formatMoney(amount)}을 납부했습니다.`, 'danger');
+      events.push({ type: 'sound', sound: 'pay' });
+      this.advanceTurn(wasDouble);
+    } else {
+      this.state.pendingAction = {
+        type: 'debt',
+        playerId: player.id,
+        toFund: true,
+        creditorId: null,
+        amount,
+        reason,
+        wasDouble,
+      };
+      this.addLog(`${player.name}님 현금 부족! (${formatMoney(amount)} 필요)`, 'danger');
+    }
+  }
+
+  chargePlayer(payer, owner, toll, tile, wasDouble, events) {
+    if (!owner || owner.bankrupt) {
+      this.advanceTurn(wasDouble);
+      return;
+    }
+    if (payer.money >= toll) {
+      payer.money -= toll;
+      owner.money += toll;
+      this.addLog(`${payer.name}님이 ${owner.name}님에게 ${tile.name} 통행료 ${formatMoney(toll)} 지불`, 'danger');
+      events.push({ type: 'sound', sound: 'pay' });
+      events.push({ type: 'toast', text: `통행료 ${formatMoney(toll)} 지불` });
+
+      // 도시 인수 기회 제안 (관광지 제외)
+      const prop = this.state.properties[tile.id];
+      const takeoverCost = Math.round(prop.invested * BM_CONSTANTS.TAKEOVER_MULTIPLIER);
+      if (tile.type === 'city' && payer.money >= takeoverCost) {
+        this.state.pendingAction = {
+          type: 'takeover',
+          playerId: payer.id,
+          tileId: tile.id,
+          ownerId: owner.id,
+          cost: takeoverCost,
+          wasDouble,
+        };
+        return;
+      }
+      this.advanceTurn(wasDouble);
+    } else {
+      this.state.pendingAction = {
+        type: 'debt',
+        playerId: payer.id,
+        toFund: false,
+        creditorId: owner.id,
+        amount: toll,
+        reason: `${tile.name} 통행료`,
+        wasDouble,
+      };
+      this.addLog(`${payer.name}님 현금 부족! ${owner.name}님께 ${formatMoney(toll)} 지불 필요`, 'danger');
+      events.push({ type: 'sound', sound: 'pay' });
+    }
+  }
+
+  /* ---- 플레이어 액션 ---- */
+  buyTile(playerId, level = 0) {
+    const act = this.state.pendingAction;
+    if (!act || act.type !== 'buy_tile' || act.playerId !== playerId) return { ok: false };
+    const player = this.getPlayer(playerId);
+    const tile = BM_BOARD[act.tileId];
+    const targetLevel = tile.type === 'city' ? Math.max(0, Math.min(3, Number(level) || 0)) : 0;
+
+    let cost = tile.price;
+    if (tile.type === 'city') {
+      if (targetLevel >= 1) cost += tile.build.villa;
+      if (targetLevel >= 2) cost += tile.build.building;
+      if (targetLevel >= 3) cost += tile.build.hotel;
+    }
+
+    if (player.money < cost) return { ok: false, error: '보유 자금이 부족합니다.' };
+
+    player.money -= cost;
+    this.state.properties[tile.id] = { ownerId: player.id, level: targetLevel, invested: cost };
+    const label = tile.type === 'city' && targetLevel > 0 ? ` (${getBuildingLabel(targetLevel)} 포함)` : '';
+    this.addLog(`${player.name}님이 ${tile.name}${label}을 ${formatMoney(cost)}에 구매했습니다.`, 'money');
+
+    const events = [{ type: 'sound', sound: targetLevel > 0 ? 'build' : 'buy' }];
+    this.advanceTurn(act.wasDouble);
+    return { ok: true, events };
+  }
+
+  upgradeTile(playerId, targetLevel) {
+    const act = this.state.pendingAction;
+    if (!act || act.type !== 'upgrade_tile' || act.playerId !== playerId) return { ok: false };
+    const player = this.getPlayer(playerId);
+    const tile = BM_BOARD[act.tileId];
+    const prop = this.state.properties[tile.id];
+    const lvl = Math.max(prop.level + 1, Math.min(3, Number(targetLevel) || prop.level + 1));
+
+    let cost = 0;
+    if (prop.level < 1 && lvl >= 1) cost += tile.build.villa;
+    if (prop.level < 2 && lvl >= 2) cost += tile.build.building;
+    if (prop.level < 3 && lvl >= 3) cost += tile.build.hotel;
+
+    if (player.money < cost) return { ok: false, error: '건설 비용이 부족합니다.' };
+    player.money -= cost;
+    prop.level = lvl;
+    prop.invested += cost;
+    this.addLog(`${player.name}님이 ${tile.name}에 ${getBuildingLabel(lvl)} 건설! (${formatMoney(cost)})`, 'money');
+
+    const events = [{ type: 'sound', sound: 'build' }];
+    this.advanceTurn(act.wasDouble);
+    return { ok: true, events };
+  }
+
+  takeoverTile(playerId) {
+    const act = this.state.pendingAction;
+    if (!act || act.type !== 'takeover' || act.playerId !== playerId) return { ok: false };
+    const player = this.getPlayer(playerId);
+    const owner = this.getPlayer(act.ownerId);
+    const tile = BM_BOARD[act.tileId];
+    const prop = this.state.properties[tile.id];
+    if (!prop || player.money < act.cost) return { ok: false, error: '인수 자금이 부족합니다.' };
+
+    player.money -= act.cost;
+    if (owner && !owner.bankrupt) owner.money += act.cost;
+    prop.ownerId = player.id;
+    prop.invested = act.cost;
+    this.addLog(`${player.name}님이 ${tile.name}을 ${formatMoney(act.cost)}에 인수했습니다!`, 'key');
+
+    const events = [
+      { type: 'sound', sound: 'buy' },
+      { type: 'toast', text: `${player.name}님 ${tile.name} 인수!` },
+    ];
+    this.advanceTurn(act.wasDouble);
+    return { ok: true, events };
+  }
+
+  skipAction(playerId) {
+    const act = this.state.pendingAction;
+    if (!act || act.playerId !== playerId) return { ok: false };
+    if (!['buy_tile', 'upgrade_tile', 'takeover'].includes(act.type)) return { ok: false };
+    this.advanceTurn(act.wasDouble);
+    return { ok: true, events: [] };
+  }
+
+  payIslandFine(playerId) {
+    const current = this.getCurrentPlayer();
+    if (!current || current.id !== playerId || current.islandTurns <= 0) return { ok: false };
+    if (this.state.pendingAction) return { ok: false };
+    if (current.money < BM_CONSTANTS.ISLAND_FINE) return { ok: false, error: '보석금이 부족합니다.' };
+
+    current.money -= BM_CONSTANTS.ISLAND_FINE;
+    this.state.welfareFund += BM_CONSTANTS.ISLAND_FINE;
+    current.islandTurns = 0;
+    this.addLog(`${current.name}님이 보석금 ${formatMoney(BM_CONSTANTS.ISLAND_FINE)}을 내고 무인도를 탈출했습니다!`, 'key');
+    return {
+      ok: true,
+      events: [
+        { type: 'sound', sound: 'money' },
+        { type: 'toast', text: `${current.name}님 보석금 탈출! 주사위를 굴리세요.` },
+      ],
+    };
+  }
+
+  chooseSpaceTravel(playerId, targetTileId) {
+    const act = this.state.pendingAction;
+    if (!act || act.type !== 'space_travel' || act.playerId !== playerId) return { ok: false };
+    const player = this.getPlayer(playerId);
+    const target = Number(targetTileId);
+    if (isNaN(target) || target < 0 || target >= BM_CONSTANTS.BOARD_SIZE || target === 24) {
+      return { ok: false, error: '다른 칸을 선택하세요.' };
+    }
+
+    const from = player.pos;
+    player.spaceReady = false;
+    player.pos = target;
+    this.state.pendingAction = null;
+    const passedStart = target < from;
+    const events = [{ type: 'move', playerId, from, to: target, steps: 0, teleport: true }];
+
+    this.addLog(`🚀 ${player.name}님이 우주여행으로 ${BM_BOARD[target].name}(으)로 이동했습니다!`, 'key');
+    if (passedStart) {
+      player.money += BM_CONSTANTS.SALARY;
+      this.addLog(`${player.name}님이 출발지를 지나 월급 ${formatMoney(BM_CONSTANTS.SALARY)} 수령!`, 'money');
+    }
+    this.resolveLanding(player, false, events);
+    return { ok: true, events };
+  }
+
+  ackGoldenKey(playerId) {
+    const act = this.state.pendingAction;
+    if (!act || act.type !== 'golden_key' || act.playerId !== playerId) return { ok: false };
+    const player = this.getPlayer(playerId);
+    const card = act.card;
+    const wasDouble = act.wasDouble;
+    this.state.pendingAction = null;
+    const events = [];
+
+    switch (card.effect) {
+      case 'gain':
+        player.money += card.amount;
+        events.push({ type: 'sound', sound: 'money' });
+        events.push({ type: 'toast', text: `${player.name}님 +${formatMoney(card.amount)}` });
+        this.advanceTurn(wasDouble);
+        break;
+
+      case 'pay_fund':
+        this.chargeToFund(player, card.amount, card.title, wasDouble, events);
+        break;
+
+      case 'birthday': {
+        let collected = 0;
+        for (const other of this.state.players) {
+          if (other.id !== player.id && !other.bankrupt) {
+            const pay = Math.min(other.money, card.amount);
+            other.money -= pay;
+            collected += pay;
+          }
+        }
+        player.money += collected;
+        this.addLog(`${player.name}님이 생일 축하금 총 ${formatMoney(collected)}을 받았습니다!`, 'money');
+        events.push({ type: 'sound', sound: 'money' });
+        events.push({ type: 'toast', text: `생일 축하금 +${formatMoney(collected)}!` });
+        this.advanceTurn(wasDouble);
+        break;
+      }
+
+      case 'escape_card':
+        player.escapeCards += 1;
+        events.push({ type: 'toast', text: `${player.name}님 무인도 탈출권 획득!` });
+        this.advanceTurn(wasDouble);
+        break;
+
+      case 'island': {
+        const from = player.pos;
+        player.pos = 8;
+        player.islandTurns = BM_CONSTANTS.ISLAND_TURNS;
+        this.state.doublesCount = 0;
+        events.push({ type: 'move', playerId, from, to: 8, steps: 0, teleport: true });
+        events.push({ type: 'sound', sound: 'island' });
+        this.advanceTurn(false);
+        break;
+      }
+
+      case 'move': {
+        const from = player.pos;
+        const target = card.target;
+        const passedStart = card.giveSalary && (target === 0 || target < from);
+        player.pos = target;
+        events.push({ type: 'move', playerId, from, to: target, steps: 0, teleport: true });
+        if (passedStart) {
+          player.money += BM_CONSTANTS.SALARY;
+          this.addLog(`${player.name}님이 월급 ${formatMoney(BM_CONSTANTS.SALARY)}을 받았습니다.`, 'money');
+        }
+        this.resolveLanding(player, wasDouble, events);
+        break;
+      }
+
+      case 'back': {
+        const from = player.pos;
+        const target = (from - card.steps + BM_CONSTANTS.BOARD_SIZE) % BM_CONSTANTS.BOARD_SIZE;
+        player.pos = target;
+        events.push({ type: 'move', playerId, from, to: target, steps: 0, teleport: true });
+        this.resolveLanding(player, wasDouble, events);
+        break;
+      }
+
+      default:
+        this.advanceTurn(wasDouble);
+    }
+
+    return { ok: true, events };
+  }
+
+  /* ---- 부채 상환 (자산 매각 / 파산) ---- */
+  sellProperty(playerId, tileId) {
+    const act = this.state.pendingAction;
+    if (!act || act.type !== 'debt' || act.playerId !== playerId) return { ok: false };
+    const player = this.getPlayer(playerId);
+    const prop = this.state.properties[tileId];
+    if (!prop || prop.ownerId !== playerId) return { ok: false };
+
+    const refund = Math.round(prop.invested * BM_CONSTANTS.SELL_RATIO);
+    delete this.state.properties[tileId];
+    player.money += refund;
+    this.addLog(`${player.name}님이 ${BM_BOARD[tileId].name}을 ${formatMoney(refund)}에 매각했습니다.`, 'money');
+    return { ok: true, events: [{ type: 'sound', sound: 'money' }] };
+  }
+
+  settleDebt(playerId) {
+    const act = this.state.pendingAction;
+    if (!act || act.type !== 'debt' || act.playerId !== playerId) return { ok: false };
+    const player = this.getPlayer(playerId);
+    if (player.money < act.amount) return { ok: false, error: '아직 자금이 부족합니다. 더 매각하거나 파산을 선택하세요.' };
+
+    player.money -= act.amount;
+    if (act.toFund) {
+      this.state.welfareFund += act.amount;
+    } else {
+      const creditor = this.getPlayer(act.creditorId);
+      if (creditor && !creditor.bankrupt) creditor.money += act.amount;
+    }
+    this.addLog(`${player.name}님이 ${act.reason} ${formatMoney(act.amount)}을 정산했습니다.`, 'money');
+    this.advanceTurn(act.wasDouble);
+    return { ok: true, events: [{ type: 'sound', sound: 'pay' }] };
+  }
+
+  declareBankruptcy(playerId) {
+    const act = this.state.pendingAction;
+    if (!act || act.type !== 'debt' || act.playerId !== playerId) return { ok: false };
+    const player = this.getPlayer(playerId);
+
+    // 남은 현금은 채권자/기금에 이전
+    if (act.toFund) {
+      this.state.welfareFund += player.money;
+    } else {
+      const creditor = this.getPlayer(act.creditorId);
+      if (creditor && !creditor.bankrupt) creditor.money += player.money;
+    }
+    player.money = 0;
+    player.bankrupt = true;
+    this.releaseProperties(player.id);
+    this.addLog(`💀 ${player.name}님이 파산했습니다!`, 'danger');
+    this.state.pendingAction = null;
+
+    const events = [{ type: 'sound', sound: 'island' }, { type: 'toast', text: `${player.name}님 파산!` }];
+    if (!this.checkWinner()) {
+      this.advanceTurn(false);
+    } else {
+      events.push({ type: 'sound', sound: 'win' });
+    }
+    return { ok: true, events };
+  }
+}
+
+window.GameEngine = GameEngine;

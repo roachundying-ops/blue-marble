@@ -1,0 +1,1238 @@
+/* ============================================================
+   브루마블 온라인 — 메인 UI & 실시간 동기화 컨트롤러
+   ============================================================ */
+
+(function () {
+  'use strict';
+
+  /* ---- DOM Helper ---- */
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  /* ---- Local App State ---- */
+  const engine = new GameEngine();
+  let viewState = engine.createLobbyState();
+  let myId = '';
+  let isHost = false;
+  let roomCode = '';
+  let selectedTokenId = BM_TOKENS[0].id;
+  let activeTab = 'players';
+  let unreadChat = 0;
+  let diceAnimTimer = null;
+  let lastModalSignature = '';
+  let selectedBuildLevel = 0;
+
+  // Dice pip positions on 3x3 grid (1..9)
+  const DIE_PIPS = {
+    1: [5],
+    2: [1, 9],
+    3: [1, 5, 9],
+    4: [1, 3, 7, 9],
+    5: [1, 3, 5, 7, 9],
+    6: [1, 3, 4, 6, 7, 9],
+  };
+
+  /* ---- Network Setup ---- */
+  const net = new NetworkManager({
+    onStatus: (status) => {
+      const pill = $('#connection-pill');
+      if (pill) {
+        pill.textContent = status === 'online' ? '연결됨' : '연결 끊김';
+        pill.className = `conn-pill ${status}`;
+      }
+    },
+    onError: (msg) => {
+      showToast(msg);
+      showLobbyStatus(msg, 'error');
+    },
+    onClientMessage: (peerId, msg, conn) => handleClientMessage(peerId, msg, conn),
+    onClientDisconnect: (peerId) => handleClientDisconnect(peerId),
+    onHostMessage: (msg) => handleHostMessage(msg),
+    onHostDisconnect: () => {
+      showToast('방장과의 연결이 종료되었습니다.');
+      leaveToLobby('방장이 방을 나갔거나 연결이 끊어졌습니다.');
+    },
+  });
+
+  /* ---- Init ---- */
+  function init() {
+    renderTokenPicker();
+    buildBoardDOM();
+    renderDice(1, 1);
+    bindEvents();
+
+    // 저장된 닉네임 복원
+    const savedName = localStorage.getItem('bm_nickname');
+    if (savedName) $('#player-name-input').value = savedName;
+
+    // 초대 링크(?room=XXXXXX) 자동 입력
+    const params = new URLSearchParams(window.location.search);
+    const inviteRoom = params.get('room');
+    if (inviteRoom) {
+      $('#room-code-input').value = inviteRoom.toUpperCase().slice(0, 6);
+      showLobbyStatus(`초대 코드 [${inviteRoom.toUpperCase().slice(0, 6)}]가 입력되었습니다. 닉네임 입력 후 [입장]을 누르세요.`, 'info');
+    }
+  }
+
+  /* ---- Token Picker ---- */
+  function renderTokenPicker() {
+    const wrap = $('#token-picker');
+    wrap.innerHTML = BM_TOKENS.map((t) => `
+      <button type="button" class="token-option ${t.id === selectedTokenId ? 'selected' : ''}" data-token="${t.id}">
+        <div class="token-emoji-dot" style="background:${t.color}">${t.emoji}</div>
+        <span>${t.label}</span>
+      </button>
+    `).join('');
+
+    wrap.querySelectorAll('.token-option').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedTokenId = btn.dataset.token;
+        wrap.querySelectorAll('.token-option').forEach((b) => b.classList.remove('selected'));
+        btn.classList.add('selected');
+      });
+    });
+  }
+
+  /* ---- Build 32-Tile Board DOM ---- */
+  function buildBoardDOM() {
+    const board = $('#board');
+    // Remove any existing tiles but keep .board-center & #emoji-burst-layer
+    board.querySelectorAll('.tile').forEach((el) => el.remove());
+
+    BM_BOARD.forEach((tile) => {
+      const pos = getTileGridPos(tile.id);
+      const el = document.createElement('div');
+      el.className = 'tile';
+      el.dataset.tileId = tile.id;
+      el.style.gridRow = pos.row;
+      el.style.gridColumn = pos.col;
+
+      if (['start', 'island', 'welfare', 'space'].includes(tile.type)) {
+        el.classList.add('tile-corner', `tile-${tile.type}`);
+        el.innerHTML = `
+          <div class="tile-icon">${tile.icon}</div>
+          <div class="tile-name">${tile.name}</div>
+          <div class="tile-price">${tile.sub || ''}</div>
+          <div class="tile-tokens" data-tokens-for="${tile.id}"></div>
+        `;
+      } else if (tile.type === 'key') {
+        el.classList.add('tile-special-key');
+        el.innerHTML = `
+          <div class="tile-icon">🔑</div>
+          <div class="tile-name">${tile.name}</div>
+          <div class="tile-price">이벤트</div>
+          <div class="tile-tokens" data-tokens-for="${tile.id}"></div>
+        `;
+      } else if (tile.type === 'fund') {
+        el.classList.add('tile-special-fund');
+        el.innerHTML = `
+          <div class="tile-icon">🏦</div>
+          <div class="tile-name">${tile.name}</div>
+          <div class="tile-price">-15만</div>
+          <div class="tile-tokens" data-tokens-for="${tile.id}"></div>
+        `;
+      } else if (tile.type === 'tourist') {
+        el.classList.add('tile-tourist');
+        el.innerHTML = `
+          <div class="tile-color-bar" style="background:${BM_GROUP_COLORS.tourist}"></div>
+          <div class="tile-icon">${tile.icon}</div>
+          <div class="tile-name">${tile.name}</div>
+          <div class="tile-price">${tile.price}만</div>
+          <div class="tile-owner-badge" data-owner-for="${tile.id}"></div>
+          <div class="tile-tokens" data-tokens-for="${tile.id}"></div>
+        `;
+      } else {
+        el.innerHTML = `
+          <div class="tile-color-bar" style="background:${BM_GROUP_COLORS[tile.group]}"></div>
+          <div class="tile-name">${tile.name}</div>
+          <div class="tile-buildings" data-buildings-for="${tile.id}"></div>
+          <div class="tile-price">${tile.price}만</div>
+          <div class="tile-owner-badge" data-owner-for="${tile.id}"></div>
+          <div class="tile-tokens" data-tokens-for="${tile.id}"></div>
+        `;
+      }
+
+      el.addEventListener('click', () => handleTileClick(tile.id));
+      board.appendChild(el);
+    });
+  }
+
+  /* ---- Events ---- */
+  function bindEvents() {
+    $('#btn-create-room').addEventListener('click', onCreateRoom);
+    $('#btn-join-room').addEventListener('click', onJoinRoom);
+    $('#room-code-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') onJoinRoom();
+    });
+    $('#player-name-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        if ($('#room-code-input').value.trim()) onJoinRoom();
+        else onCreateRoom();
+      }
+    });
+
+    $('#btn-copy-code').addEventListener('click', () => copyText(roomCode, '방 코드를 복사했습니다!'));
+    $('#btn-copy-link').addEventListener('click', copyInviteLink);
+    $('#btn-game-copy-link').addEventListener('click', copyInviteLink);
+    $('#btn-leave-room').addEventListener('click', () => leaveToLobby());
+    $('#btn-exit-game').addEventListener('click', () => {
+      if (confirm('현재 게임에서 나가시겠습니까?')) leaveToLobby();
+    });
+    $('#btn-start-game').addEventListener('click', () => sendAction({ type: 'START_GAME' }));
+
+    // Dice & Island Fine
+    $('#btn-roll-dice').addEventListener('click', () => {
+      soundFX.ensureContext();
+      sendAction({ type: 'ROLL' });
+    });
+    $('#btn-pay-island').addEventListener('click', () => sendAction({ type: 'PAY_ISLAND_FINE' }));
+
+    // Topbar toggles
+    $('#btn-toggle-sound').addEventListener('click', () => {
+      soundFX.enabled = !soundFX.enabled;
+      $('#btn-toggle-sound').textContent = soundFX.enabled ? '🔊' : '🔇';
+      showToast(soundFX.enabled ? '효과음 켜짐' : '효과음 꺼짐');
+    });
+    $('#btn-show-rules').addEventListener('click', showRulesModal);
+    $('#btn-close-tile-info').addEventListener('click', () => $('#tile-info-backdrop').classList.add('hidden'));
+    $('#tile-info-backdrop').addEventListener('click', (e) => {
+      if (e.target.id === 'tile-info-backdrop') $('#tile-info-backdrop').classList.add('hidden');
+    });
+
+    // Sidebar Tabs
+    $$('.sidebar-tab').forEach((tab) => {
+      tab.addEventListener('click', () => switchTab(tab.dataset.tab));
+    });
+
+    // Chat (Lobby & Game)
+    $('#btn-waiting-chat-send').addEventListener('click', () => sendChatFrom('#waiting-chat-input'));
+    $('#waiting-chat-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') sendChatFrom('#waiting-chat-input');
+    });
+    $('#btn-chat-send').addEventListener('click', () => sendChatFrom('#chat-input'));
+    $('#chat-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') sendChatFrom('#chat-input');
+    });
+
+    // Emoji Reactions
+    $$('.emoji-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const emoji = btn.dataset.emoji;
+        if (!emoji) return;
+        sendAction({ type: 'EMOJI', emoji });
+      });
+    });
+  }
+
+  function switchTab(tabName) {
+    activeTab = tabName;
+    $$('.sidebar-tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === tabName));
+    $$('.sidebar-panel').forEach((p) => p.classList.toggle('active', p.id === `panel-${tabName}`));
+    if (tabName === 'chat') {
+      unreadChat = 0;
+      $('#chat-unread-badge').classList.add('hidden');
+    }
+  }
+
+  function getProfile() {
+    const name = ($('#player-name-input').value || '').trim() || `플레이어${Math.floor(Math.random() * 90 + 10)}`;
+    localStorage.setItem('bm_nickname', name);
+    return { name: name.slice(0, 10), tokenId: selectedTokenId };
+  }
+
+  function showLobbyStatus(text, kind = 'info') {
+    const el = $('#lobby-status');
+    el.textContent = text;
+    el.className = `status-banner ${kind}`;
+    el.classList.remove('hidden');
+  }
+
+  /* ---- Room Create / Join ---- */
+  async function onCreateRoom() {
+    const profile = getProfile();
+    showLobbyStatus('방을 생성하는 중...', 'info');
+    setLobbyButtonsDisabled(true);
+    try {
+      const res = await net.createRoom(profile);
+      isHost = true;
+      myId = res.myId;
+      roomCode = res.roomCode;
+      engine.state = engine.createLobbyState();
+      engine.addPlayer({ id: myId, name: profile.name, tokenId: profile.tokenId, isHost: true });
+      viewState = clone(engine.state);
+      enterWaitingRoom();
+      addSystemChat(`방 [${roomCode}]이 생성되었습니다. 친구에게 코드나 초대 링크를 공유하세요!`);
+    } catch (err) {
+      showLobbyStatus(err.message, 'error');
+    } finally {
+      setLobbyButtonsDisabled(false);
+    }
+  }
+
+  async function onJoinRoom() {
+    const code = $('#room-code-input').value.trim().toUpperCase();
+    if (!code) {
+      showLobbyStatus('입장할 방 코드를 입력하세요.', 'error');
+      return;
+    }
+    const profile = getProfile();
+    showLobbyStatus(`방 [${code}]에 연결하는 중...`, 'info');
+    setLobbyButtonsDisabled(true);
+    try {
+      const res = await net.joinRoom(code, profile);
+      isHost = false;
+      myId = res.myId;
+      roomCode = res.roomCode;
+      enterWaitingRoom();
+    } catch (err) {
+      showLobbyStatus(err.message, 'error');
+    } finally {
+      setLobbyButtonsDisabled(false);
+    }
+  }
+
+  function setLobbyButtonsDisabled(disabled) {
+    $('#btn-create-room').disabled = disabled;
+    $('#btn-join-room').disabled = disabled;
+  }
+
+  function enterWaitingRoom() {
+    $('#lobby-status').classList.add('hidden');
+    $('#lobby-entry').classList.add('hidden');
+    $('#lobby-waiting').classList.remove('hidden');
+    $('#display-room-code').textContent = roomCode;
+    $('#game-room-code').textContent = roomCode;
+    $('#waiting-chat-messages').innerHTML = '';
+    $('#chat-messages').innerHTML = '';
+    renderWaitingRoom();
+  }
+
+  function leaveToLobby(message) {
+    net.disconnect();
+    isHost = false;
+    roomCode = '';
+    myId = '';
+    lastModalSignature = '';
+    engine.state = engine.createLobbyState();
+    viewState = clone(engine.state);
+    $('#game-view').classList.add('hidden');
+    $('#lobby-view').classList.remove('hidden');
+    $('#lobby-waiting').classList.add('hidden');
+    $('#lobby-entry').classList.remove('hidden');
+    $('#modal-backdrop').classList.add('hidden');
+    if (message) showLobbyStatus(message, 'error');
+    else $('#lobby-status').classList.add('hidden');
+  }
+
+  /* ---- Host Message Router ---- */
+  function handleClientMessage(peerId, msg, conn) {
+    if (!isHost) return;
+
+    if (msg.type === 'JOIN') {
+      const res = engine.addPlayer({
+        id: peerId,
+        name: msg.profile && msg.profile.name,
+        tokenId: msg.profile && msg.profile.tokenId,
+        isHost: false,
+      });
+      if (!res.ok) {
+        net.sendToClient(conn, { type: 'JOIN_REJECTED', error: res.error });
+        setTimeout(() => { try { conn.close(); } catch (_) {} }, 200);
+        return;
+      }
+      const joined = engine.getPlayer(peerId);
+      broadcastState([{ type: 'toast', text: `${joined.name}님이 입장했습니다!` }]);
+      broadcastChat({ system: true, text: `${joined.name}님이 입장했습니다.` });
+      return;
+    }
+
+    if (msg.type === 'CHAT') {
+      const sender = engine.getPlayer(peerId);
+      if (!sender || !msg.text) return;
+      broadcastChat({
+        senderId: peerId,
+        name: sender.name,
+        color: sender.color,
+        text: String(msg.text).slice(0, 100),
+      });
+      return;
+    }
+
+    if (msg.type === 'EMOJI') {
+      const sender = engine.getPlayer(peerId);
+      if (!sender || !msg.emoji) return;
+      broadcastEmoji(sender, msg.emoji);
+      return;
+    }
+
+    processGameAction(peerId, msg);
+  }
+
+  function handleClientDisconnect(peerId) {
+    if (!isHost) return;
+    const p = engine.getPlayer(peerId);
+    const name = p ? p.name : '플레이어';
+    engine.removePlayer(peerId);
+    broadcastState([{ type: 'toast', text: `${name}님의 연결이 끊어졌습니다.` }]);
+    broadcastChat({ system: true, text: `${name}님이 퇴장했습니다.` });
+  }
+
+  /* ---- Client Message Router ---- */
+  function handleHostMessage(msg) {
+    if (msg.type === 'JOIN_REJECTED') {
+      leaveToLobby(msg.error || '입장이 거절되었습니다.');
+      return;
+    }
+    if (msg.type === 'HOST_LEFT') {
+      leaveToLobby('방장이 방을 종료했습니다.');
+      return;
+    }
+    if (msg.type === 'STATE') {
+      viewState = msg.state;
+      applyStateUpdate(msg.events || []);
+      return;
+    }
+    if (msg.type === 'CHAT') {
+      appendChatMessage(msg.data);
+      return;
+    }
+    if (msg.type === 'EMOJI') {
+      showFloatingEmoji(msg.data);
+      soundFX.play('emoji');
+      return;
+    }
+  }
+
+  /* ---- Action Dispatch ---- */
+  function sendAction(action) {
+    if (action.type === 'CHAT') {
+      if (isHost) {
+        const me = engine.getPlayer(myId);
+        if (!me) return;
+        broadcastChat({ senderId: myId, name: me.name, color: me.color, text: String(action.text).slice(0, 100) });
+      } else {
+        net.sendToHost(action);
+      }
+      return;
+    }
+    if (action.type === 'EMOJI') {
+      if (isHost) {
+        const me = engine.getPlayer(myId);
+        if (!me) return;
+        broadcastEmoji(me, action.emoji);
+      } else {
+        net.sendToHost(action);
+      }
+      return;
+    }
+
+    if (isHost) {
+      processGameAction(myId, action);
+    } else {
+      net.sendToHost(action);
+    }
+  }
+
+  function processGameAction(playerId, action) {
+    let result = { ok: false };
+    switch (action.type) {
+      case 'START_GAME':
+        if (playerId !== myId) return;
+        result = engine.startGame();
+        break;
+      case 'RESTART':
+        if (playerId !== myId) return;
+        result = engine.startGame();
+        break;
+      case 'ROLL':
+        result = engine.rollDice(playerId);
+        break;
+      case 'BUY':
+        result = engine.buyTile(playerId, action.level);
+        break;
+      case 'UPGRADE':
+        result = engine.upgradeTile(playerId, action.level);
+        break;
+      case 'TAKEOVER':
+        result = engine.takeoverTile(playerId);
+        break;
+      case 'SKIP':
+        result = engine.skipAction(playerId);
+        break;
+      case 'PAY_ISLAND_FINE':
+        result = engine.payIslandFine(playerId);
+        break;
+      case 'SPACE_TRAVEL':
+        result = engine.chooseSpaceTravel(playerId, action.tileId);
+        break;
+      case 'GOLDEN_KEY_ACK':
+        result = engine.ackGoldenKey(playerId);
+        break;
+      case 'SELL_PROPERTY':
+        result = engine.sellProperty(playerId, action.tileId);
+        break;
+      case 'SETTLE_DEBT':
+        result = engine.settleDebt(playerId);
+        break;
+      case 'DECLARE_BANKRUPTCY':
+        result = engine.declareBankruptcy(playerId);
+        break;
+      default:
+        return;
+    }
+
+    if (result.ok) {
+      broadcastState(result.events || []);
+    } else if (result.error && playerId === myId) {
+      showToast(result.error);
+    }
+  }
+
+  function broadcastState(events = []) {
+    viewState = clone(engine.state);
+    net.broadcast({ type: 'STATE', state: viewState, events });
+    applyStateUpdate(events);
+  }
+
+  function broadcastChat(data) {
+    net.broadcast({ type: 'CHAT', data });
+    appendChatMessage(data);
+  }
+
+  function broadcastEmoji(sender, emoji) {
+    const data = { senderName: sender.name, color: sender.color, emoji };
+    net.broadcast({ type: 'EMOJI', data });
+    showFloatingEmoji(data);
+    soundFX.play('emoji');
+  }
+
+  /* ---- Apply State & Events ---- */
+  function applyStateUpdate(events) {
+    // Handle events
+    events.forEach((ev) => {
+      if (ev.type === 'dice_roll') {
+        animateDiceRoll(ev.d1, ev.d2, ev.isDouble);
+      } else if (ev.type === 'sound') {
+        soundFX.play(ev.sound);
+      } else if (ev.type === 'toast') {
+        showToast(ev.text);
+      } else if (ev.type === 'move') {
+        soundFX.play('step');
+      }
+    });
+
+    if (viewState.phase === 'lobby') {
+      $('#game-view').classList.add('hidden');
+      $('#lobby-view').classList.remove('hidden');
+      renderWaitingRoom();
+      return;
+    }
+
+    // Playing or Ended
+    $('#lobby-view').classList.add('hidden');
+    $('#game-view').classList.remove('hidden');
+    renderGame();
+  }
+
+  /* ---- Render Waiting Room ---- */
+  function renderWaitingRoom() {
+    const players = viewState.players || [];
+    $('#waiting-count').textContent = players.length;
+
+    const list = $('#waiting-player-list');
+    let html = '';
+    for (let i = 0; i < BM_CONSTANTS.MAX_PLAYERS; i++) {
+      const p = players[i];
+      if (p) {
+        const isMe = p.id === myId;
+        html += `
+          <div class="waiting-player-card ${isMe ? 'is-me' : ''}">
+            <div class="player-avatar" style="background:${p.color}">${p.emoji}</div>
+            <div class="waiting-player-info">
+              <div class="waiting-player-name">
+                ${escapeHtml(p.name)}
+                ${p.isHost ? '<span class="badge-host">방장</span>' : ''}
+                ${isMe ? '<span class="badge-me">나</span>' : ''}
+              </div>
+              <div class="hint-text">준비 완료</div>
+            </div>
+          </div>
+        `;
+      } else {
+        html += `<div class="waiting-player-card empty">빈 자리 (대기 중)</div>`;
+      }
+    }
+    list.innerHTML = html;
+
+    const startBtn = $('#btn-start-game');
+    const hint = $('#waiting-host-hint');
+    if (isHost) {
+      startBtn.classList.remove('hidden');
+      const canStart = players.length >= BM_CONSTANTS.MIN_PLAYERS;
+      startBtn.disabled = !canStart;
+      hint.textContent = canStart ? '모두 모였다면 게임을 시작하세요!' : '최소 2명이 모이면 시작할 수 있습니다.';
+    } else {
+      startBtn.classList.add('hidden');
+      hint.textContent = '방장이 게임을 시작하길 기다리는 중...';
+    }
+  }
+
+  /* ---- Render Game Screen ---- */
+  function renderGame() {
+    $('#welfare-fund-amount').textContent = formatMoney(viewState.welfareFund || 0);
+
+    const current = viewState.players[viewState.turnIndex];
+    const isMyTurn = current && current.id === myId && viewState.phase === 'playing';
+    const act = viewState.pendingAction;
+
+    // Topbar Turn Indicator
+    const ind = $('#turn-indicator');
+    if (viewState.phase === 'ended') {
+      ind.textContent = '🏆 게임 종료';
+      ind.classList.remove('my-turn');
+    } else if (isMyTurn) {
+      ind.textContent = `🎲 내 턴입니다! (${current.name})`;
+      ind.classList.add('my-turn');
+    } else if (current) {
+      ind.textContent = `${current.emoji} ${current.name}님의 턴`;
+      ind.classList.remove('my-turn');
+    }
+
+    // Center Buttons
+    const rollBtn = $('#btn-roll-dice');
+    const payIslandBtn = $('#btn-pay-island');
+    const statusText = $('#center-status-text');
+
+    const canRoll = isMyTurn && !act && !current.spaceReady;
+    const canPayIsland = canRoll && current.islandTurns > 0 && current.money >= BM_CONSTANTS.ISLAND_FINE;
+
+    rollBtn.classList.toggle('hidden', !canRoll);
+    payIslandBtn.classList.toggle('hidden', !canPayIsland);
+
+    if (viewState.phase === 'ended') {
+      statusText.textContent = '게임이 종료되었습니다!';
+    } else if (act && act.type === 'space_travel') {
+      statusText.textContent = act.playerId === myId
+        ? '🚀 이동할 칸을 보드판에서 직접 클릭하세요!'
+        : `🚀 ${current.name}님이 우주여행 목적지를 고르는 중...`;
+    } else if (act && act.playerId !== myId) {
+      statusText.textContent = `${current.name}님이 선택하는 중...`;
+    } else if (isMyTurn && current.islandTurns > 0) {
+      statusText.textContent = `🌴 무인도 ${current.islandTurns}턴 남음 (더블 시 탈출!)`;
+    } else if (isMyTurn && !act) {
+      statusText.textContent = '주사위를 굴려 세계여행을 떠나세요!';
+    } else if (current) {
+      statusText.textContent = `${current.name}님의 주사위를 기다리는 중...`;
+    }
+
+    renderBoardState(isMyTurn && act && act.type === 'space_travel');
+    renderPlayerCards(current ? current.id : null);
+    renderLogs();
+    renderPendingModal();
+  }
+
+  function renderBoardState(highlightSpaceTargets) {
+    // Clear tokens & badges
+    BM_BOARD.forEach((tile) => {
+      const tileEl = $(`.tile[data-tile-id="${tile.id}"]`);
+      if (!tileEl) return;
+
+      tileEl.classList.toggle('highlight-target', Boolean(highlightSpaceTargets && tile.id !== 24));
+
+      const prop = viewState.properties[tile.id];
+      const ownerBadge = tileEl.querySelector(`[data-owner-for="${tile.id}"]`);
+      const buildingsEl = tileEl.querySelector(`[data-buildings-for="${tile.id}"]`);
+
+      if (ownerBadge) {
+        if (prop) {
+          const owner = viewState.players.find((p) => p.id === prop.ownerId);
+          ownerBadge.style.background = owner ? owner.color : 'transparent';
+        } else {
+          ownerBadge.style.background = 'transparent';
+        }
+      }
+      if (buildingsEl) {
+        buildingsEl.textContent = prop ? getBuildingIcons(prop.level) : '';
+      }
+
+      const tokenWrap = tileEl.querySelector(`[data-tokens-for="${tile.id}"]`);
+      if (tokenWrap) tokenWrap.innerHTML = '';
+    });
+
+    // Place player tokens
+    const current = viewState.players[viewState.turnIndex];
+    viewState.players.forEach((p) => {
+      if (p.bankrupt) return;
+      const wrap = $(`[data-tokens-for="${p.pos}"]`);
+      if (!wrap) return;
+      const dot = document.createElement('div');
+      dot.className = `board-token ${current && current.id === p.id ? 'active-turn' : ''}`;
+      dot.style.background = p.color;
+      dot.textContent = p.emoji;
+      dot.title = p.name;
+      wrap.appendChild(dot);
+    });
+  }
+
+  function renderPlayerCards(activePlayerId) {
+    const list = $('#player-list');
+    list.innerHTML = viewState.players.map((p) => {
+      const ownedCount = Object.values(viewState.properties).filter((pr) => pr.ownerId === p.id).length;
+      const isMe = p.id === myId;
+      const isTurn = p.id === activePlayerId && viewState.phase === 'playing';
+      return `
+        <div class="player-card ${isTurn ? 'active-turn' : ''} ${p.bankrupt ? 'bankrupt' : ''}">
+          <div class="player-card-top">
+            <div class="player-avatar" style="background:${p.color}">${p.emoji}</div>
+            <div class="player-card-info">
+              <div class="player-card-name">
+                ${escapeHtml(p.name)}
+                ${isMe ? '<span class="badge-me">나</span>' : ''}
+                ${p.isHost ? '<span class="badge-host">방장</span>' : ''}
+              </div>
+              <div class="player-card-money">${p.bankrupt ? '파산' : formatMoney(p.money)}</div>
+            </div>
+          </div>
+          <div class="player-card-meta">
+            <span class="meta-chip">부동산 ${ownedCount}</span>
+            <span class="meta-chip">위치: ${BM_BOARD[p.pos].name}</span>
+            ${p.islandTurns > 0 ? `<span class="meta-chip island">무인도 ${p.islandTurns}턴</span>` : ''}
+            ${p.escapeCards > 0 ? `<span class="meta-chip card">탈출권 ${p.escapeCards}</span>` : ''}
+            ${p.bankrupt ? `<span class="meta-chip bankrupt">탈락</span>` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function renderLogs() {
+    const logEl = $('#game-log');
+    logEl.innerHTML = (viewState.logs || []).map((l) => `
+      <div class="log-entry ${l.kind || ''}">${escapeHtml(l.text)}</div>
+    `).join('');
+  }
+
+  /* ---- Dice Rendering & Animation ---- */
+  function renderDice(d1, d2) {
+    drawSingleDie($('#die-1'), d1);
+    drawSingleDie($('#die-2'), d2);
+  }
+
+  function drawSingleDie(el, val) {
+    if (!el) return;
+    el.dataset.value = val;
+    const pips = DIE_PIPS[val] || [5];
+    let html = '';
+    for (let i = 1; i <= 9; i++) {
+      if (pips.includes(i)) {
+        html += `<div class="pip ${val === 1 ? 'red' : ''}"></div>`;
+      } else {
+        html += '<div></div>';
+      }
+    }
+    el.innerHTML = html;
+  }
+
+  function animateDiceRoll(final1, final2, isDouble) {
+    soundFX.play('dice');
+    const d1El = $('#die-1');
+    const d2El = $('#die-2');
+    const resEl = $('#dice-result-text');
+    d1El.classList.add('rolling');
+    d2El.classList.add('rolling');
+    resEl.textContent = '굴리는 중...';
+
+    if (diceAnimTimer) clearInterval(diceAnimTimer);
+    let ticks = 0;
+    diceAnimTimer = setInterval(() => {
+      ticks += 1;
+      renderDice(Math.floor(Math.random() * 6) + 1, Math.floor(Math.random() * 6) + 1);
+      if (ticks >= 8) {
+        clearInterval(diceAnimTimer);
+        diceAnimTimer = null;
+        d1El.classList.remove('rolling');
+        d2El.classList.remove('rolling');
+        renderDice(final1, final2);
+        resEl.textContent = `${final1} + ${final2} = ${final1 + final2}${isDouble ? '  ✨ 더블!' : ''}`;
+      }
+    }, 65);
+  }
+
+  /* ---- Pending Action Modals ---- */
+  function renderPendingModal() {
+    const backdrop = $('#modal-backdrop');
+    const content = $('#modal-content');
+
+    // Game Over Modal
+    if (viewState.phase === 'ended') {
+      const sig = `ended-${viewState.winnerId}`;
+      if (sig === lastModalSignature) return;
+      lastModalSignature = sig;
+      soundFX.play('win');
+
+      const rankingsHtml = (viewState.rankings || []).map((r, i) => `
+        <div class="ranking-row ${i === 0 ? 'winner' : ''}">
+          <span>${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `${i + 1}위`} ${r.emoji} ${escapeHtml(r.name)}</span>
+          <span>${r.bankrupt ? '파산' : formatMoney(r.assets)}</span>
+        </div>
+      `).join('');
+
+      content.innerHTML = `
+        <div class="modal-header-band" style="background:linear-gradient(135deg,#c9961a,#8c6510)">
+          <div class="modal-title">🏆 게임 종료!</div>
+          <div class="modal-subtitle">최종 자산 순위</div>
+        </div>
+        <div class="rankings-list">${rankingsHtml}</div>
+        <div class="modal-actions">
+          ${isHost ? '<button id="btn-restart-game" class="btn btn-gold">다시 하기</button>' : '<button class="btn btn-outline-dark" id="btn-close-end">닫기</button>'}
+          <button id="btn-end-leave" class="btn btn-outline-dark">로비로 나가기</button>
+        </div>
+      `;
+      backdrop.classList.remove('hidden');
+
+      const restartBtn = $('#btn-restart-game');
+      if (restartBtn) restartBtn.addEventListener('click', () => { lastModalSignature = ''; sendAction({ type: 'RESTART' }); });
+      const closeBtn = $('#btn-close-end');
+      if (closeBtn) closeBtn.addEventListener('click', () => backdrop.classList.add('hidden'));
+      $('#btn-end-leave').addEventListener('click', () => leaveToLobby());
+      return;
+    }
+
+    const act = viewState.pendingAction;
+    if (!act || act.type === 'space_travel' || act.playerId !== myId) {
+      lastModalSignature = '';
+      backdrop.classList.add('hidden');
+      return;
+    }
+
+    const me = viewState.players.find((p) => p.id === myId);
+    const sig = JSON.stringify({
+      type: act.type,
+      tileId: act.tileId,
+      card: act.card && act.card.id,
+      money: me ? me.money : 0,
+      ownedCount: Object.values(viewState.properties).filter((pr) => pr.ownerId === myId).length,
+    });
+    if (sig === lastModalSignature) return;
+    lastModalSignature = sig;
+
+    if (act.type === 'buy_tile') {
+      renderBuyModal(act, me, content);
+      backdrop.classList.remove('hidden');
+      return;
+    }
+    if (act.type === 'upgrade_tile') {
+      renderUpgradeModal(act, me, content);
+      backdrop.classList.remove('hidden');
+      return;
+    }
+    if (act.type === 'takeover') {
+      renderTakeoverModal(act, me, content);
+      backdrop.classList.remove('hidden');
+      return;
+    }
+    if (act.type === 'golden_key') {
+      const card = act.card;
+      content.innerHTML = `
+        <div class="golden-key-card">
+          <div class="gk-icon">${card.icon}</div>
+          <div class="gk-title">황금열쇠 · ${escapeHtml(card.title)}</div>
+          <div class="gk-text">${escapeHtml(card.text)}</div>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-gk-ok" class="btn btn-gold btn-lg">확인</button>
+        </div>
+      `;
+      backdrop.classList.remove('hidden');
+      $('#btn-gk-ok').addEventListener('click', () => sendAction({ type: 'GOLDEN_KEY_ACK' }));
+      return;
+    }
+    if (act.type === 'debt') {
+      renderDebtModal(act, me, content);
+      backdrop.classList.remove('hidden');
+      return;
+    }
+  }
+
+  function renderBuyModal(act, me, content) {
+    const tile = BM_BOARD[act.tileId];
+    const headerColor = tile.type === 'tourist' ? BM_GROUP_COLORS.tourist : BM_GROUP_COLORS[tile.group];
+
+    if (tile.type === 'tourist') {
+      const canBuy = me.money >= tile.price;
+      content.innerHTML = `
+        <div class="modal-header-band" style="background:${headerColor}">
+          <div class="modal-title">${tile.icon} ${tile.name}</div>
+          <div class="modal-subtitle">관광지 구매</div>
+        </div>
+        <div class="price-table">
+          <div class="price-row"><span>구매 가격</span><strong>${formatMoney(tile.price)}</strong></div>
+          <div class="price-row"><span>고정 통행료</span><strong>${formatMoney(tile.toll[0])}</strong></div>
+          <div class="price-row"><span>내 보유 자금</span><span>${formatMoney(me.money)}</span></div>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-modal-skip" class="btn btn-outline-dark">패스</button>
+          <button id="btn-modal-buy" class="btn btn-emerald" ${canBuy ? '' : 'disabled'}>구매하기</button>
+        </div>
+      `;
+      $('#btn-modal-skip').addEventListener('click', () => sendAction({ type: 'SKIP' }));
+      $('#btn-modal-buy').addEventListener('click', () => sendAction({ type: 'BUY', level: 0 }));
+      return;
+    }
+
+    // City with optional build levels
+    const options = [
+      { level: 0, label: '땅만 구매', cost: tile.price, toll: tile.toll[0] },
+      { level: 1, label: '땅 + 🏡 별장', cost: tile.price + tile.build.villa, toll: tile.toll[1] },
+      { level: 2, label: '땅 + 🏢 빌딩', cost: tile.price + tile.build.villa + tile.build.building, toll: tile.toll[2] },
+      { level: 3, label: '땅 + 🏨 호텔', cost: tile.price + tile.build.villa + tile.build.building + tile.build.hotel, toll: tile.toll[3] },
+    ];
+    selectedBuildLevel = me.money >= options[1].cost ? 1 : 0;
+
+    content.innerHTML = `
+      <div class="modal-header-band" style="background:${headerColor}">
+        <div class="modal-title">${tile.name}</div>
+        <div class="modal-subtitle">보유 자금: ${formatMoney(me.money)}</div>
+      </div>
+      <div class="build-options">
+        ${options.map((opt) => `
+          <label class="build-option ${opt.level === selectedBuildLevel ? 'selected' : ''}" data-level="${opt.level}">
+            <span>
+              <input type="radio" name="buyLevel" value="${opt.level}" ${opt.level === selectedBuildLevel ? 'checked' : ''} ${me.money < opt.cost ? 'disabled' : ''} />
+              <strong>${opt.label}</strong>
+              <small style="color:#6e5a4b;display:block;margin-left:20px">통행료 ${formatMoney(opt.toll)}</small>
+            </span>
+            <strong style="color:${me.money < opt.cost ? '#b8322a' : '#1f7a53'}">${formatMoney(opt.cost)}</strong>
+          </label>
+        `).join('')}
+      </div>
+      <div class="modal-actions">
+        <button id="btn-modal-skip" class="btn btn-outline-dark">패스</button>
+        <button id="btn-modal-buy" class="btn btn-emerald" ${me.money >= tile.price ? '' : 'disabled'}>구매하기</button>
+      </div>
+    `;
+
+    content.querySelectorAll('.build-option').forEach((lbl) => {
+      const radio = lbl.querySelector('input');
+      lbl.addEventListener('click', () => {
+        if (radio.disabled) return;
+        selectedBuildLevel = Number(lbl.dataset.level);
+        radio.checked = true;
+        content.querySelectorAll('.build-option').forEach((l) => l.classList.remove('selected'));
+        lbl.classList.add('selected');
+      });
+    });
+
+    $('#btn-modal-skip').addEventListener('click', () => sendAction({ type: 'SKIP' }));
+    $('#btn-modal-buy').addEventListener('click', () => sendAction({ type: 'BUY', level: selectedBuildLevel }));
+  }
+
+  function renderUpgradeModal(act, me, content) {
+    const tile = BM_BOARD[act.tileId];
+    const prop = viewState.properties[tile.id];
+    const headerColor = BM_GROUP_COLORS[tile.group];
+
+    const options = [];
+    for (let lvl = prop.level + 1; lvl <= 3; lvl++) {
+      let cost = 0;
+      if (prop.level < 1 && lvl >= 1) cost += tile.build.villa;
+      if (prop.level < 2 && lvl >= 2) cost += tile.build.building;
+      if (prop.level < 3 && lvl >= 3) cost += tile.build.hotel;
+      options.push({ level: lvl, label: `${getBuildingIcons(lvl)} ${getBuildingLabel(lvl)} 건설`, cost, toll: tile.toll[lvl] });
+    }
+    selectedBuildLevel = options[0].level;
+
+    content.innerHTML = `
+      <div class="modal-header-band" style="background:${headerColor}">
+        <div class="modal-title">${tile.name} 증축</div>
+        <div class="modal-subtitle">현재: ${getBuildingLabel(prop.level)} · 보유 자금: ${formatMoney(me.money)}</div>
+      </div>
+      <div class="build-options">
+        ${options.map((opt) => `
+          <label class="build-option ${opt.level === selectedBuildLevel ? 'selected' : ''}" data-level="${opt.level}">
+            <span>
+              <input type="radio" name="upLevel" value="${opt.level}" ${opt.level === selectedBuildLevel ? 'checked' : ''} ${me.money < opt.cost ? 'disabled' : ''} />
+              <strong>${opt.label}</strong>
+              <small style="color:#6e5a4b;display:block;margin-left:20px">통행료 ${formatMoney(opt.toll)}</small>
+            </span>
+            <strong style="color:${me.money < opt.cost ? '#b8322a' : '#1f7a53'}">${formatMoney(opt.cost)}</strong>
+          </label>
+        `).join('')}
+      </div>
+      <div class="modal-actions">
+        <button id="btn-modal-skip" class="btn btn-outline-dark">건너뛰기</button>
+        <button id="btn-modal-up" class="btn btn-emerald" ${me.money >= options[0].cost ? '' : 'disabled'}>건설하기</button>
+      </div>
+    `;
+
+    content.querySelectorAll('.build-option').forEach((lbl) => {
+      const radio = lbl.querySelector('input');
+      lbl.addEventListener('click', () => {
+        if (radio.disabled) return;
+        selectedBuildLevel = Number(lbl.dataset.level);
+        radio.checked = true;
+        content.querySelectorAll('.build-option').forEach((l) => l.classList.remove('selected'));
+        lbl.classList.add('selected');
+      });
+    });
+
+    $('#btn-modal-skip').addEventListener('click', () => sendAction({ type: 'SKIP' }));
+    $('#btn-modal-up').addEventListener('click', () => sendAction({ type: 'UPGRADE', level: selectedBuildLevel }));
+  }
+
+  function renderTakeoverModal(act, me, content) {
+    const tile = BM_BOARD[act.tileId];
+    const owner = viewState.players.find((p) => p.id === act.ownerId);
+    content.innerHTML = `
+      <div class="modal-header-band" style="background:${BM_GROUP_COLORS[tile.group]}">
+        <div class="modal-title">${tile.name} 인수 기회!</div>
+        <div class="modal-subtitle">현재 소유자: ${owner ? escapeHtml(owner.name) : ''}</div>
+      </div>
+      <p class="modal-desc">
+        통행료를 지불했습니다. <strong>${formatMoney(act.cost)}</strong>을 지불하고 이 도시를 내 땅으로 인수하시겠습니까?
+      </p>
+      <div class="modal-actions">
+        <button id="btn-modal-skip" class="btn btn-outline-dark">안 함</button>
+        <button id="btn-modal-takeover" class="btn btn-gold" ${me.money >= act.cost ? '' : 'disabled'}>인수하기</button>
+      </div>
+    `;
+    $('#btn-modal-skip').addEventListener('click', () => sendAction({ type: 'SKIP' }));
+    $('#btn-modal-takeover').addEventListener('click', () => sendAction({ type: 'TAKEOVER' }));
+  }
+
+  function renderDebtModal(act, me, content) {
+    const myProps = Object.entries(viewState.properties)
+      .filter(([, prop]) => prop.ownerId === me.id)
+      .map(([tileId, prop]) => ({
+        tileId: Number(tileId),
+        tile: BM_BOARD[tileId],
+        prop,
+        refund: Math.round(prop.invested * BM_CONSTANTS.SELL_RATIO),
+      }));
+    const canSettle = me.money >= act.amount;
+
+    content.innerHTML = `
+      <div class="modal-header-band" style="background:var(--crimson)">
+        <div class="modal-title">💸 자금 부족</div>
+        <div class="modal-subtitle">${escapeHtml(act.reason)} — ${formatMoney(act.amount)} 필요</div>
+      </div>
+      <div class="price-table">
+        <div class="price-row"><span>현재 보유 현금</span><strong>${formatMoney(me.money)}</strong></div>
+        <div class="price-row"><span>부족한 금액</span><strong style="color:var(--crimson)">${formatMoney(Math.max(0, act.amount - me.money))}</strong></div>
+      </div>
+      ${myProps.length > 0 ? `
+        <div class="mini-label">보유 부동산 매각 (투자금의 70% 환급)</div>
+        <div class="sell-list">
+          ${myProps.map((item) => `
+            <div class="sell-item">
+              <span><strong>${item.tile.name}</strong> ${getBuildingIcons(item.prop.level)}</span>
+              <button class="btn btn-outline-dark btn-xs" data-sell="${item.tileId}">매각 (+${formatMoney(item.refund)})</button>
+            </div>
+          `).join('')}
+        </div>
+      ` : '<p class="modal-desc">매각할 수 있는 부동산이 없습니다.</p>'}
+      <div class="modal-actions">
+        <button id="btn-bankrupt" class="btn btn-danger">파산 선언</button>
+        <button id="btn-settle" class="btn btn-emerald" ${canSettle ? '' : 'disabled'}>정산 완료</button>
+      </div>
+    `;
+
+    content.querySelectorAll('[data-sell]').forEach((btn) => {
+      btn.addEventListener('click', () => sendAction({ type: 'SELL_PROPERTY', tileId: Number(btn.dataset.sell) }));
+    });
+    $('#btn-settle').addEventListener('click', () => sendAction({ type: 'SETTLE_DEBT' }));
+    $('#btn-bankrupt').addEventListener('click', () => {
+      if (confirm('정말 파산하시겠습니까?')) sendAction({ type: 'DECLARE_BANKRUPTCY' });
+    });
+  }
+
+  /* ---- Tile Click (Space Travel or Info Popover) ---- */
+  function handleTileClick(tileId) {
+    const act = viewState.pendingAction;
+    if (act && act.type === 'space_travel' && act.playerId === myId && tileId !== 24) {
+      sendAction({ type: 'SPACE_TRAVEL', tileId });
+      return;
+    }
+
+    const tile = BM_BOARD[tileId];
+    const prop = viewState.properties[tileId];
+    const owner = prop ? viewState.players.find((p) => p.id === prop.ownerId) : null;
+    const box = $('#tile-info-content');
+
+    if (tile.type === 'city') {
+      box.innerHTML = `
+        <div class="modal-header-band" style="background:${BM_GROUP_COLORS[tile.group]}">
+          <div class="modal-title">${tile.name}</div>
+          <div class="modal-subtitle">${owner ? `소유자: ${escapeHtml(owner.name)} (${getBuildingLabel(prop.level)})` : '주인 없음'}</div>
+        </div>
+        <div class="price-table">
+          <div class="price-row"><span>땅 가격</span><strong>${formatMoney(tile.price)}</strong></div>
+          <div class="price-row"><span>기본 통행료</span><span>${formatMoney(tile.toll[0])}</span></div>
+          <div class="price-row"><span>🏡 별장 (+${formatMoney(tile.build.villa)})</span><span>통행료 ${formatMoney(tile.toll[1])}</span></div>
+          <div class="price-row"><span>🏢 빌딩 (+${formatMoney(tile.build.building)})</span><span>통행료 ${formatMoney(tile.toll[2])}</span></div>
+          <div class="price-row"><span>🏨 호텔 (+${formatMoney(tile.build.hotel)})</span><span>통행료 ${formatMoney(tile.toll[3])}</span></div>
+        </div>
+      `;
+    } else if (tile.type === 'tourist') {
+      box.innerHTML = `
+        <div class="modal-header-band" style="background:${BM_GROUP_COLORS.tourist}">
+          <div class="modal-title">${tile.icon} ${tile.name}</div>
+          <div class="modal-subtitle">${owner ? `소유자: ${escapeHtml(owner.name)}` : '관광지 / 특수'}</div>
+        </div>
+        <div class="price-table">
+          <div class="price-row"><span>구매 가격</span><strong>${formatMoney(tile.price)}</strong></div>
+          <div class="price-row"><span>고정 통행료</span><strong>${formatMoney(tile.toll[0])}</strong></div>
+        </div>
+      `;
+    } else {
+      box.innerHTML = `
+        <div class="modal-header-band" style="background:var(--felt-mid)">
+          <div class="modal-title">${tile.icon} ${tile.name}</div>
+          <div class="modal-subtitle">${tile.sub || '특수 칸'}</div>
+        </div>
+        <p class="modal-desc">${getSpecialDesc(tile.type)}</p>
+      `;
+    }
+    $('#tile-info-backdrop').classList.remove('hidden');
+  }
+
+  function getSpecialDesc(type) {
+    switch (type) {
+      case 'start': return '출발지를 지날 때마다 월급 20만원을 받습니다.';
+      case 'island': return '도착하면 3턴 동안 쉽니다. 더블이 나오거나 보석금 20만원(또는 탈출권)으로 즉시 탈출할 수 있습니다.';
+      case 'welfare': return '사회복지기금에 쌓인 모든 금액을 한 번에 수령합니다!';
+      case 'fund': return '사회복지기금으로 15만원을 기부합니다.';
+      case 'space': return '원하는 칸을 보드판에서 클릭해 즉시 이동할 수 있습니다.';
+      case 'key': return '행운 또는 위기가 담긴 황금열쇠 카드를 뽑습니다.';
+      default: return '';
+    }
+  }
+
+  function showRulesModal() {
+    $('#tile-info-content').innerHTML = `
+      <div class="modal-header-band" style="background:var(--felt-mid)">
+        <div class="modal-title">브루마블 온라인 규칙</div>
+        <div class="modal-subtitle">2~4인 실시간 P2P 대전</div>
+      </div>
+      <ul class="rules-list">
+        <li>출발 자금 <strong>300만원</strong>, 출발지 통과 시 월급 <strong>20만원</strong></li>
+        <li>주사위 두 개가 같으면 <strong>더블!</strong> 한 번 더 굴립니다. (3연속 더블은 무인도행)</li>
+        <li>빈 도시 구매 시 땅만 사거나 별장/빌딩/호텔을 바로 함께 지을 수 있습니다.</li>
+        <li>상대 도시에 통행료를 낸 뒤 <strong>총 투자금의 1.5배</strong>로 인수할 수 있습니다.</li>
+        <li>무인도에선 <strong>더블</strong>, <strong>보석금 20만원</strong>, 또는 <strong>탈출권</strong>으로 탈출합니다.</li>
+        <li>다른 플레이어가 모두 파산하면 마지막까지 살아남은 플레이어가 우승합니다!</li>
+      </ul>
+    `;
+    $('#tile-info-backdrop').classList.remove('hidden');
+  }
+
+  /* ---- Chat & Emoji Reactions ---- */
+  function sendChatFrom(inputSel) {
+    const input = $(inputSel);
+    const text = (input.value || '').trim();
+    if (!text) return;
+    input.value = '';
+    sendAction({ type: 'CHAT', text });
+  }
+
+  function addSystemChat(text) {
+    appendChatMessage({ system: true, text });
+  }
+
+  function appendChatMessage(data) {
+    const makeNode = () => {
+      const div = document.createElement('div');
+      if (data.system) {
+        div.className = 'chat-msg system';
+        div.textContent = data.text;
+      } else {
+        div.className = 'chat-msg';
+        div.innerHTML = `<span class="chat-author" style="color:${data.color || '#1f7a53'}">${escapeHtml(data.name)}</span><span>${escapeHtml(data.text)}</span>`;
+      }
+      return div;
+    };
+
+    const lobbyLog = $('#waiting-chat-messages');
+    const gameLog = $('#chat-messages');
+    if (lobbyLog) {
+      lobbyLog.appendChild(makeNode());
+      lobbyLog.scrollTop = lobbyLog.scrollHeight;
+    }
+    if (gameLog) {
+      gameLog.appendChild(makeNode());
+      gameLog.scrollTop = gameLog.scrollHeight;
+    }
+
+    if (!data.system) {
+      soundFX.play('chat');
+      if (viewState.phase !== 'lobby' && activeTab !== 'chat') {
+        unreadChat += 1;
+        const badge = $('#chat-unread-badge');
+        badge.textContent = unreadChat;
+        badge.classList.remove('hidden');
+      }
+    }
+  }
+
+  function showFloatingEmoji(data) {
+    const layer = $('#emoji-burst-layer');
+    if (!layer) return;
+    const node = document.createElement('div');
+    node.className = 'floating-emoji';
+    const randLeft = 22 + Math.random() * 56;
+    node.style.left = `${randLeft}%`;
+    node.innerHTML = `
+      <span class="em">${escapeHtml(data.emoji)}</span>
+      <span class="sender" style="border:1.5px solid ${data.color || '#fff'}">${escapeHtml(data.senderName || '')}</span>
+    `;
+    layer.appendChild(node);
+    setTimeout(() => node.remove(), 2300);
+  }
+
+  /* ---- Utilities ---- */
+  function copyInviteLink() {
+    const url = `${window.location.origin}${window.location.pathname}?room=${roomCode}`;
+    copyText(url, '초대 링크를 복사했습니다! 친구에게 공유하세요.');
+  }
+
+  function copyText(text, successMsg) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => showToast(successMsg)).catch(() => fallbackCopy(text, successMsg));
+    } else {
+      fallbackCopy(text, successMsg);
+    }
+  }
+
+  function fallbackCopy(text, successMsg) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); showToast(successMsg); } catch (_) {}
+    ta.remove();
+  }
+
+  function showToast(text) {
+    const wrap = $('#toast-container');
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = text;
+    wrap.appendChild(el);
+    setTimeout(() => el.remove(), 2800);
+  }
+
+  function clone(obj) {
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();

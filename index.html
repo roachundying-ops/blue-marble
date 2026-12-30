@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>브루마블 온라인 — 클래식 세계여행 보드게임</title>
+  <meta name="description" content="GitHub Pages에서 바로 즐기는 PeerJS P2P 온라인 실시간 브루마블 보드게임" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Playfair+Display:wght@700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <!-- PeerJS for zero-server WebRTC P2P online multiplayer -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+</head>
+<body>
+  <div id="app" class="app-shell">
+
+    <!-- ==================== LOBBY VIEW ==================== -->
+    <section id="lobby-view" class="lobby-view">
+      <div class="lobby-table-bg"></div>
+      <div class="lobby-card">
+        <header class="lobby-header">
+          <div class="brand-badge">CLASSIC EDITION · ONLINE</div>
+          <h1 class="brand-title">브루마블 <span>온라인</span></h1>
+          <p class="brand-subtitle">서버 없이 친구와 방 코드로 바로 즐기는 실시간 세계여행 보드게임</p>
+        </header>
+
+        <!-- Step 1: Profile & Create/Join -->
+        <div id="lobby-entry" class="lobby-body">
+          <div class="field-group">
+            <label for="player-name-input">닉네임</label>
+            <input id="player-name-input" type="text" maxlength="10" placeholder="예: 서울부자" autocomplete="off" />
+          </div>
+
+          <div class="field-group">
+            <label>말(토큰) 선택</label>
+            <div id="token-picker" class="token-picker">
+              <!-- Populated by app.js -->
+            </div>
+          </div>
+
+          <div class="lobby-actions-grid">
+            <div class="action-box create-box">
+              <h3>새 게임 만들기</h3>
+              <p>방장이 되어 초대 코드를 발급합니다.</p>
+              <button id="btn-create-room" class="btn btn-gold btn-lg btn-block">방 만들기</button>
+            </div>
+
+            <div class="action-box join-box">
+              <h3>친구 방 입장</h3>
+              <div class="join-input-row">
+                <input id="room-code-input" type="text" maxlength="6" placeholder="방 코드 6자리" autocomplete="off" />
+                <button id="btn-join-room" class="btn btn-emerald btn-lg">입장</button>
+              </div>
+              <p class="hint-text">초대 링크로 들어오면 코드가 자동 입력됩니다.</p>
+            </div>
+          </div>
+
+          <div id="lobby-status" class="status-banner hidden" role="status"></div>
+        </div>
+
+        <!-- Step 2: Waiting Room -->
+        <div id="lobby-waiting" class="lobby-body hidden">
+          <div class="room-code-panel">
+            <div>
+              <span class="room-code-label">방 코드</span>
+              <div id="display-room-code" class="room-code-value">------</div>
+            </div>
+            <div class="room-code-buttons">
+              <button id="btn-copy-code" class="btn btn-outline btn-sm">코드 복사</button>
+              <button id="btn-copy-link" class="btn btn-gold btn-sm">초대 링크 복사</button>
+            </div>
+          </div>
+
+          <div class="waiting-players-section">
+            <div class="section-head">
+              <h3>참가자 (<span id="waiting-count">0</span>/4)</h3>
+              <span id="connection-pill" class="conn-pill online">연결됨</span>
+            </div>
+            <div id="waiting-player-list" class="waiting-player-list"></div>
+          </div>
+
+          <div class="waiting-chat-section">
+            <div id="waiting-chat-messages" class="mini-chat-log"></div>
+            <div class="chat-input-row">
+              <input id="waiting-chat-input" type="text" maxlength="80" placeholder="인사 메시지를 남겨보세요..." autocomplete="off" />
+              <button id="btn-waiting-chat-send" class="btn btn-emerald btn-sm">전송</button>
+            </div>
+          </div>
+
+          <div class="waiting-footer">
+            <button id="btn-leave-room" class="btn btn-ghost">나가기</button>
+            <div class="waiting-start-wrap">
+              <span id="waiting-host-hint" class="hint-text">최소 2명이 모이면 시작할 수 있습니다.</span>
+              <button id="btn-start-game" class="btn btn-gold btn-lg hidden" disabled>게임 시작</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== GAME VIEW ==================== -->
+    <section id="game-view" class="game-view hidden">
+      <!-- Top Bar -->
+      <header class="game-topbar">
+        <div class="topbar-left">
+          <span class="topbar-brand">브루마블</span>
+          <span class="topbar-room">방 코드: <strong id="game-room-code">------</strong></span>
+          <button id="btn-game-copy-link" class="btn btn-outline btn-xs">링크 복사</button>
+        </div>
+        <div class="topbar-center">
+          <div id="turn-indicator" class="turn-indicator">게임 준비 중...</div>
+        </div>
+        <div class="topbar-right">
+          <button id="btn-toggle-sound" class="icon-btn" title="효과음 켜기/끄기" aria-label="효과음">🔊</button>
+          <button id="btn-show-rules" class="icon-btn" title="게임 규칙" aria-label="규칙">❓</button>
+          <button id="btn-exit-game" class="btn btn-ghost btn-xs">나가기</button>
+        </div>
+      </header>
+
+      <!-- Main Layout -->
+      <main class="game-layout">
+        <!-- Board Container -->
+        <div class="board-stage">
+          <div id="board" class="board" aria-label="브루마블 보드판">
+            <!-- Tiles 0..31 rendered by app.js -->
+
+            <!-- Inner Center Felt Area -->
+            <div class="board-center">
+              <div class="center-emblem">
+                <div class="center-logo-sub">BLUE MARBLE</div>
+                <div class="center-logo">브루마블</div>
+                <div class="center-fund-box">
+                  <span class="fund-label">사회복지기금</span>
+                  <span id="welfare-fund-amount" class="fund-value">0만원</span>
+                </div>
+              </div>
+
+              <!-- Dice Area -->
+              <div class="dice-arena">
+                <div id="die-1" class="die" data-value="1"></div>
+                <div id="die-2" class="die" data-value="1"></div>
+              </div>
+              <div id="dice-result-text" class="dice-result-text"></div>
+
+              <!-- Main Turn Action Area -->
+              <div id="center-action-panel" class="center-action-panel">
+                <button id="btn-roll-dice" class="btn btn-gold btn-lg hidden">🎲 주사위 굴리기</button>
+                <button id="btn-pay-island" class="btn btn-outline btn-sm hidden">보석금 20만원 내고 탈출</button>
+                <div id="center-status-text" class="center-status-text"></div>
+              </div>
+
+              <!-- Mini Floating Deck Indicators -->
+              <div class="deck-decor">
+                <div class="card-stack golden-stack" title="황금열쇠">🔑<span>황금열쇠</span></div>
+                <div class="card-stack deed-stack" title="부동산 증서">📜<span>세계여행</span></div>
+              </div>
+            </div>
+
+            <!-- Floating Emoji Reactions Layer -->
+            <div id="emoji-burst-layer" class="emoji-burst-layer"></div>
+          </div>
+        </div>
+
+        <!-- Side Panel -->
+        <aside class="game-sidebar">
+          <!-- Mobile Tab Switcher -->
+          <div class="sidebar-tabs">
+            <button class="sidebar-tab active" data-tab="players">플레이어</button>
+            <button class="sidebar-tab" data-tab="chat">채팅 <span id="chat-unread-badge" class="unread-badge hidden">0</span></button>
+            <button class="sidebar-tab" data-tab="log">기록</button>
+          </div>
+
+          <!-- Players Panel -->
+          <div id="panel-players" class="sidebar-panel active">
+            <div id="player-list" class="player-list"></div>
+
+            <!-- Quick Emoji Reaction Bar -->
+            <div class="emoji-bar-card">
+              <div class="mini-label">감정 표현</div>
+              <div id="emoji-bar" class="emoji-bar">
+                <button class="emoji-btn" data-emoji="👏" title="박수">👏</button>
+                <button class="emoji-btn" data-emoji="😂" title="웃음">😂</button>
+                <button class="emoji-btn" data-emoji="😱" title="놀람">😱</button>
+                <button class="emoji-btn" data-emoji="😭" title="눈물">😭</button>
+                <button class="emoji-btn" data-emoji="🔥" title="불타오름">🔥</button>
+                <button class="emoji-btn" data-emoji="🎉" title="축하">🎉</button>
+                <button class="emoji-btn" data-emoji="💸" title="돈날림">💸</button>
+                <button class="emoji-btn" data-emoji="🙏" title="제발">🙏</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Chat Panel -->
+          <div id="panel-chat" class="sidebar-panel">
+            <div id="chat-messages" class="chat-messages"></div>
+            <div class="chat-quick-emojis">
+              <button class="emoji-btn sm" data-emoji="👏">👏</button>
+              <button class="emoji-btn sm" data-emoji="😂">😂</button>
+              <button class="emoji-btn sm" data-emoji="😱">😱</button>
+              <button class="emoji-btn sm" data-emoji="😭">😭</button>
+              <button class="emoji-btn sm" data-emoji="🔥">🔥</button>
+              <button class="emoji-btn sm" data-emoji="💸">💸</button>
+            </div>
+            <div class="chat-input-row">
+              <input id="chat-input" type="text" maxlength="100" placeholder="메시지 입력 후 Enter..." autocomplete="off" />
+              <button id="btn-chat-send" class="btn btn-emerald btn-sm">전송</button>
+            </div>
+          </div>
+
+          <!-- Log Panel -->
+          <div id="panel-log" class="sidebar-panel">
+            <div id="game-log" class="game-log"></div>
+          </div>
+        </aside>
+      </main>
+    </section>
+
+    <!-- ==================== MODALS ==================== -->
+    <div id="modal-backdrop" class="modal-backdrop hidden">
+      <div id="modal-card" class="modal-card" role="dialog" aria-modal="true">
+        <div id="modal-content"></div>
+      </div>
+    </div>
+
+    <!-- Tile Info Popover Modal -->
+    <div id="tile-info-backdrop" class="modal-backdrop hidden">
+      <div class="modal-card tile-info-card" role="dialog" aria-modal="true">
+        <button id="btn-close-tile-info" class="modal-close-btn" aria-label="닫기">✕</button>
+        <div id="tile-info-content"></div>
+      </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toast-container" class="toast-container"></div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="js/data.js" defer></script>
+  <script src="js/audio.js" defer></script>
+  <script src="js/engine.js" defer></script>
+  <script src="js/net.js" defer></script>
+  <script src="js/app.js" defer></script>
+</body>
+</html>
