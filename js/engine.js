@@ -26,6 +26,7 @@ class GameEngine {
       dice: [1, 1],
       pendingAction: null,
       turnNumber: 1,
+      turnDeadline: null,
       logs: [],
       winnerId: null,
       winnerTeam: null,
@@ -352,6 +353,71 @@ class GameEngine {
     return false;
   }
 
+  /* ---- AFK 자동 진행 (봇 대리 플레이) ---- */
+  runAutoAction() {
+    if (this.state.phase !== 'playing') return { ok: false };
+    const act = this.state.pendingAction;
+    if (act) {
+      const targetPlayer = this.getPlayer(act.playerId);
+      const name = targetPlayer ? targetPlayer.name : '플레이어';
+      if (act.type === 'golden_key') {
+        const res = this.ackGoldenKey(act.playerId);
+        if (res.ok) res.events = [{ type: 'toast', text: `⏰ ${name}님 자동 확인` }, ...(res.events || [])];
+        return res;
+      }
+      if (act.type === 'space_travel') {
+        const safeChoices = BM_BOARD.filter((t) => t.id !== 24 && t.id !== 8 && t.id !== 30).map((t) => t.id);
+        const pick = safeChoices[Math.floor(Math.random() * safeChoices.length)] || 0;
+        const res = this.chooseSpaceTravel(act.playerId, pick);
+        if (res.ok) res.events = [{ type: 'toast', text: `⏰ ${name}님 자동 우주여행` }, ...(res.events || [])];
+        return res;
+      }
+      if (act.type === 'debt') {
+        const p = this.getPlayer(act.playerId);
+        if (!p) return { ok: false };
+        const events = [];
+        // 돈이 모자라면 보유 부동산을 환급액 작은 순으로 자동 매각
+        while (p.money < act.amount) {
+          const owned = Object.entries(this.state.properties)
+            .filter(([, prop]) => prop.ownerId === p.id)
+            .sort((a, b) => a[1].invested - b[1].invested);
+          if (!owned.length) {
+            const br = this.declareBankruptcy(p.id);
+            if (br.ok) br.events = [{ type: 'toast', text: `⏰ ${name}님 시간 초과 파산` }, ...(br.events || [])];
+            return br;
+          }
+          const sellRes = this.sellProperty(p.id, Number(owned[0][0]));
+          if (sellRes.ok && sellRes.events) events.push(...sellRes.events);
+        }
+        const settleRes = this.settleDebt(p.id);
+        if (settleRes.ok) {
+          return {
+            ok: true,
+            events: [{ type: 'toast', text: `⏰ ${name}님 자동 정산` }, ...events, ...(settleRes.events || [])],
+          };
+        }
+        return { ok: false };
+      }
+      // buy_tile / upgrade_tile / takeover -> 안전하게 자동 패스
+      const res = this.skipAction(act.playerId);
+      if (res.ok) {
+        this.addLog(`⏰ ${name}님 시간 초과 — 자동 패스`, 'normal');
+        res.events = [{ type: 'toast', text: `⏰ ${name}님 자동 패스` }, ...(res.events || [])];
+      }
+      return res;
+    }
+
+    const current = this.getCurrentPlayer();
+    if (!current || current.bankrupt) return { ok: false };
+    const randPower = Math.floor(Math.random() * 55) + 30;
+    this.addLog(`⏰ ${current.name}님 자리비움 — 자동 주사위!`, 'normal');
+    const res = this.rollDice(current.id, randPower);
+    if (res.ok) {
+      res.events = [{ type: 'toast', text: `⏰ ${current.name}님 자동 주사위!` }, ...(res.events || [])];
+    }
+    return res;
+  }
+
   /* ---- 주사위 굴리기 ---- */
   // 게이지 파워에 따른 아주 미세한 확률 보정 (75% 완전 랜덤 / 25% 구간 살짝 선호)
   rollDiceWithSubtleControl(power) {
@@ -630,30 +696,40 @@ class GameEngine {
     }
   }
 
-  /* ---- 플레이어 액션 (1턴 1단계 구매/건설) ---- */
-  buyTile(playerId) {
+  /* ---- 플레이어 액션 (구매/건설: 1바퀴 전 빌딩까지, 1바퀴 후 호텔까지, 호텔->랜드마크) ---- */
+  buyTile(playerId, targetLevel = 0) {
     const act = this.state.pendingAction;
     if (!act || act.type !== 'buy_tile' || act.playerId !== playerId) return { ok: false };
     const player = this.getPlayer(playerId);
     const tile = BM_BOARD[act.tileId];
     const eco = getTileEconomy(tile, this.state.settings.stakeKey);
-    const cost = eco.price;
+
+    let lvl = 0;
+    let cost = eco.price;
+    if (tile.type === 'city') {
+      const maxBuyLevel = (player.laps || 0) >= 1 ? 3 : 2;
+      lvl = Math.max(0, Math.min(maxBuyLevel, Number(targetLevel) || 0));
+      if (lvl >= 1) cost += eco.build.villa;
+      if (lvl >= 2) cost += eco.build.building;
+      if (lvl >= 3) cost += eco.build.hotel;
+    }
 
     if (player.money < cost) return { ok: false, error: '보유 자금이 부족합니다.' };
 
     player.money -= cost;
-    this.state.properties[tile.id] = { ownerId: player.id, level: 0, invested: cost };
-    this.addLog(`${player.name}님이 ${tile.name} 땅을 ${formatMoney(cost)}에 구매했습니다.`, 'money');
+    this.state.properties[tile.id] = { ownerId: player.id, level: lvl, invested: cost };
+    const label = tile.type === 'city' && lvl > 0 ? ` (${getBuildingLabel(lvl, tile)} 포함)` : '';
+    this.addLog(`${player.name}님이 ${tile.name}${label}을 ${formatMoney(cost)}에 구매했습니다.`, 'money');
 
     const events = [
-      { type: 'sound', sound: 'buy' },
-      { type: 'built', tileId: tile.id, level: 0, label: '땅 구매' },
+      { type: 'sound', sound: lvl > 0 ? 'build' : 'buy' },
+      { type: 'built', tileId: tile.id, level: lvl, label: lvl > 0 ? `${getBuildingLabel(lvl, tile)}` : '땅 구매' },
     ];
     this.advanceTurn(act.wasDouble);
     return { ok: true, events };
   }
 
-  upgradeTile(playerId) {
+  upgradeTile(playerId, targetLevel) {
     const act = this.state.pendingAction;
     if (!act || act.type !== 'upgrade_tile' || act.playerId !== playerId) return { ok: false };
     const player = this.getPlayer(playerId);
@@ -661,12 +737,25 @@ class GameEngine {
     const prop = this.state.properties[tile.id];
     if (!prop || prop.level >= 4) return { ok: false };
 
-    const nextLevel = prop.level + 1;
-    // 호텔(level 3) 이상은 최소 1바퀴 완주 후 건설 가능!
+    // 랜드마크(4)는 호텔(3) 상태에서만 완공 가능, 호텔(3) 이상은 1바퀴 완주 필요
+    const maxLevel = prop.level >= 3 ? 4 : ((player.laps || 0) >= 1 ? 3 : 2);
+    const requested = Number(targetLevel);
+    const nextLevel = isNaN(requested)
+      ? Math.min(maxLevel, prop.level + 1)
+      : Math.max(prop.level + 1, Math.min(maxLevel, requested));
+
     if (nextLevel >= 3 && (player.laps || 0) < 1) {
       return { ok: false, error: '출발지를 한 바퀴 완주해야 호텔을 지을 수 있습니다.' };
     }
-    const cost = getNextBuildCost(tile, prop.level, this.state.settings.stakeKey);
+    if (nextLevel <= prop.level) return { ok: false };
+
+    const eco = getTileEconomy(tile, this.state.settings.stakeKey);
+    let cost = 0;
+    if (prop.level < 1 && nextLevel >= 1) cost += eco.build.villa;
+    if (prop.level < 2 && nextLevel >= 2) cost += eco.build.building;
+    if (prop.level < 3 && nextLevel >= 3) cost += eco.build.hotel;
+    if (prop.level < 4 && nextLevel >= 4) cost += eco.build.landmark;
+
     if (player.money < cost) return { ok: false, error: '건설 비용이 부족합니다.' };
 
     player.money -= cost;
@@ -713,6 +802,19 @@ class GameEngine {
       { type: 'sound', sound: 'buy' },
       { type: 'toast', text: `${player.name}님 ${tile.name} 인수!` },
     ];
+
+    // 인수 직후 바로 다음 단계 건물 1채 건설 기회 제공!
+    if (tile.type === 'city' && prop.level < 4) {
+      this.state.pendingAction = {
+        type: 'upgrade_tile',
+        playerId: player.id,
+        tileId: tile.id,
+        nextLevel: prop.level + 1,
+        wasDouble: act.wasDouble,
+      };
+      return { ok: true, events };
+    }
+
     this.advanceTurn(act.wasDouble);
     return { ok: true, events };
   }

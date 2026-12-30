@@ -33,10 +33,13 @@
   let isDiceRolling = false;
   let isMoveAnimating = false;
   let displayPos = {}; // playerId -> visually rendered tile index
+  const TURN_TIMEOUT_MS = 25000;
   let lastModalSignature = '';
   let selectedBuildLevel = 0;
   let pendingUpdateVersion = null;
   let notifiedUpdateVersion = null;
+  let turnTimerInterval = null;
+  let hostAutoTriggeredDeadline = null;
 
   // Power gauge state
   let isCharging = false;
@@ -83,6 +86,7 @@
     buildBoardDOM();
     renderDice(1, 1);
     bindEvents();
+    startTurnTimerLoop();
     checkAppVersion();
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') checkAppVersion();
@@ -562,10 +566,10 @@
         result = engine.rollDice(playerId, action.power);
         break;
       case 'BUY':
-        result = engine.buyTile(playerId);
+        result = engine.buyTile(playerId, action.level);
         break;
       case 'UPGRADE':
-        result = engine.upgradeTile(playerId);
+        result = engine.upgradeTile(playerId, action.level);
         break;
       case 'TAKEOVER':
         result = engine.takeoverTile(playerId);
@@ -603,6 +607,14 @@
   }
 
   function broadcastState(events = []) {
+    // 턴 진행 중이면 매 액션마다 제한시간(25초) 새로 설정
+    if (engine.state.phase === 'playing') {
+      const hasRollOrMove = events.some((e) => e.type === 'dice_roll' || e.type === 'move');
+      engine.state.turnDeadline = Date.now() + TURN_TIMEOUT_MS + (hasRollOrMove ? 3200 : 0);
+    } else {
+      engine.state.turnDeadline = null;
+    }
+    hostAutoTriggeredDeadline = null;
     viewState = clone(engine.state);
     net.broadcast({ type: 'STATE', state: viewState, events });
     applyStateUpdate(events);
@@ -1334,26 +1346,77 @@
     const tile = BM_BOARD[act.tileId];
     const eco = getTileEconomy(tile, stakeKey);
     const headerColor = tile.type === 'tourist' ? BM_GROUP_COLORS.tourist : BM_GROUP_COLORS[tile.group];
-    const canBuy = me.money >= eco.price;
+
+    if (tile.type === 'tourist') {
+      const canBuy = me.money >= eco.price;
+      content.innerHTML = `
+        <div class="modal-header-band" style="background:${headerColor}">
+          <div class="modal-title">${tile.icon} ${tile.name}</div>
+          <div class="modal-subtitle">관광지 구매</div>
+        </div>
+        <div class="price-table">
+          <div class="price-row"><span>구매 가격</span><strong>${formatMoney(eco.price)}</strong></div>
+          <div class="price-row"><span>고정 통행료</span><strong>${formatMoney(eco.toll[0])}</strong></div>
+          <div class="price-row"><span>내 보유 자금</span><span>${formatMoney(me.money)}</span></div>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-modal-skip" class="btn btn-outline-dark">패스</button>
+          <button id="btn-modal-buy" class="btn btn-emerald" ${canBuy ? '' : 'disabled'}>구매하기</button>
+        </div>
+      `;
+      $('#btn-modal-skip').addEventListener('click', () => sendAction({ type: 'SKIP' }));
+      $('#btn-modal-buy').addEventListener('click', () => sendAction({ type: 'BUY', level: 0 }));
+      return;
+    }
+
+    const hasLap = (me.laps || 0) >= 1;
+    const options = [
+      { level: 0, label: '땅만 구매', cost: eco.price, toll: eco.toll[0], locked: false },
+      { level: 1, label: '땅 + 🏡 별장', cost: eco.price + eco.build.villa, toll: eco.toll[1], locked: false },
+      { level: 2, label: '땅 + 🏢 빌딩', cost: eco.price + eco.build.villa + eco.build.building, toll: eco.toll[2], locked: false },
+      { level: 3, label: '땅 + 🏨 호텔 (인수 불가)', cost: eco.price + eco.build.villa + eco.build.building + eco.build.hotel, toll: eco.toll[3], locked: !hasLap },
+    ];
+    selectedBuildLevel = me.money >= options[1].cost ? 1 : 0;
 
     content.innerHTML = `
       <div class="modal-header-band" style="background:${headerColor}">
-        <div class="modal-title">${tile.type === 'tourist' ? `${tile.icon} ` : ''}${tile.name}</div>
-        <div class="modal-subtitle">${tile.type === 'tourist' ? '관광지 구매' : '빈 땅 구매 (다음 방문 시 1단계씩 건설)'}</div>
+        <div class="modal-title">${tile.name}</div>
+        <div class="modal-subtitle">보유 자금: ${formatMoney(me.money)} · ${hasLap ? '호텔 건설 가능!' : '1바퀴 완주 후 호텔 해금'}</div>
       </div>
-      <div class="price-table">
-        <div class="price-row"><span>구매 가격</span><strong>${formatMoney(eco.price)}</strong></div>
-        <div class="price-row"><span>기본 통행료</span><strong>${formatMoney(eco.toll[0])}</strong></div>
-        ${tile.type === 'city' ? `<div class="price-row"><span>랜드마크</span><span>${tile.landmark.icon} ${tile.landmark.name}</span></div>` : ''}
-        <div class="price-row"><span>내 보유 자금</span><span>${formatMoney(me.money)}</span></div>
+      <div class="build-options">
+        ${options.map((opt) => {
+          const disabled = opt.locked || me.money < opt.cost;
+          return `
+            <label class="build-option ${opt.level === selectedBuildLevel ? 'selected' : ''}" data-level="${opt.level}" style="${opt.locked ? 'opacity:0.55;cursor:not-allowed' : ''}">
+              <span>
+                <input type="radio" name="buyLevel" value="${opt.level}" ${opt.level === selectedBuildLevel ? 'checked' : ''} ${disabled ? 'disabled' : ''} />
+                <strong>${opt.label}</strong>
+                <small style="color:#6e5a4b;display:block;margin-left:20px">${opt.locked ? '🔒 1바퀴 완주 필요' : `통행료 ${formatMoney(opt.toll)}`}</small>
+              </span>
+              <strong style="color:${disabled ? '#b8322a' : '#1f7a53'}">${formatMoney(opt.cost)}</strong>
+            </label>
+          `;
+        }).join('')}
       </div>
       <div class="modal-actions">
         <button id="btn-modal-skip" class="btn btn-outline-dark">패스</button>
-        <button id="btn-modal-buy" class="btn btn-emerald" ${canBuy ? '' : 'disabled'}>땅 구매하기</button>
+        <button id="btn-modal-buy" class="btn btn-emerald" ${me.money >= eco.price ? '' : 'disabled'}>구매하기</button>
       </div>
     `;
+
+    content.querySelectorAll('.build-option').forEach((lbl) => {
+      const radio = lbl.querySelector('input');
+      lbl.addEventListener('click', () => {
+        if (radio.disabled) return;
+        selectedBuildLevel = Number(lbl.dataset.level);
+        radio.checked = true;
+        content.querySelectorAll('.build-option').forEach((l) => l.classList.remove('selected'));
+        lbl.classList.add('selected');
+      });
+    });
+
     $('#btn-modal-skip').addEventListener('click', () => sendAction({ type: 'SKIP' }));
-    $('#btn-modal-buy').addEventListener('click', () => sendAction({ type: 'BUY' }));
+    $('#btn-modal-buy').addEventListener('click', () => sendAction({ type: 'BUY', level: selectedBuildLevel }));
   }
 
   function renderUpgradeModal(act, me, content) {
@@ -1361,37 +1424,91 @@
     const tile = BM_BOARD[act.tileId];
     const prop = viewState.properties[tile.id];
     const eco = getTileEconomy(tile, stakeKey);
-    const nextLevel = prop.level + 1;
-    const cost = getNextBuildCost(tile, prop.level, stakeKey);
-    const isHotel = nextLevel === 3;
-    const isLandmark = nextLevel === 4;
-    const needsLap = nextLevel >= 3 && (me.laps || 0) < 1;
-    const headerColor = isLandmark ? '#b58310' : BM_GROUP_COLORS[tile.group];
-    const canBuild = me.money >= cost && !needsLap;
+    const hasLap = (me.laps || 0) >= 1;
+
+    // 호텔(3) -> 랜드마크(4) 단일 업그레이드
+    if (prop.level === 3) {
+      const cost = eco.build.landmark;
+      const canBuild = me.money >= cost;
+      content.innerHTML = `
+        <div class="modal-header-band" style="background:#b58310">
+          <div class="modal-title">${tile.landmark.icon} ${tile.name} 랜드마크!</div>
+          <div class="modal-subtitle">호텔 → ${tile.landmark.name}</div>
+        </div>
+        <div style="text-align:center"><span class="landmark-tag">✨ 고유 랜드마크 · 인수 불가!</span></div>
+        <div class="price-table">
+          <div class="price-row"><span>완공 비용</span><strong>${formatMoney(cost)}</strong></div>
+          <div class="price-row"><span>완공 후 통행료</span><strong>${formatMoney(eco.toll[4])}</strong></div>
+          <div class="price-row"><span>내 보유 자금</span><span>${formatMoney(me.money)}</span></div>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-modal-skip" class="btn btn-outline-dark">건너뛰기</button>
+          <button id="btn-modal-up" class="btn btn-gold" ${canBuild ? '' : 'disabled'}>${tile.landmark.name} 완공</button>
+        </div>
+      `;
+      $('#btn-modal-skip').addEventListener('click', () => sendAction({ type: 'SKIP' }));
+      $('#btn-modal-up').addEventListener('click', () => sendAction({ type: 'UPGRADE', level: 4 }));
+      return;
+    }
+
+    const options = [];
+    for (let lvl = prop.level + 1; lvl <= 3; lvl++) {
+      let cost = 0;
+      if (prop.level < 1 && lvl >= 1) cost += eco.build.villa;
+      if (prop.level < 2 && lvl >= 2) cost += eco.build.building;
+      if (prop.level < 3 && lvl >= 3) cost += eco.build.hotel;
+      const locked = lvl >= 3 && !hasLap;
+      options.push({
+        level: lvl,
+        label: `${getBuildingIcons(lvl, tile)} ${getBuildingLabel(lvl, tile)}${lvl === 3 ? ' (인수 불가)' : ''}`,
+        cost,
+        toll: eco.toll[lvl],
+        locked,
+      });
+    }
+    const firstValid = options.find((o) => !o.locked && me.money >= o.cost) || options[0];
+    selectedBuildLevel = firstValid.level;
+    const canAny = options.some((o) => !o.locked && me.money >= o.cost);
 
     content.innerHTML = `
-      <div class="modal-header-band" style="background:${headerColor}">
-        <div class="modal-title">${getBuildingIcons(nextLevel, tile)} ${tile.name} ${isLandmark ? '랜드마크!' : '건물 건설'}</div>
-        <div class="modal-subtitle">현재: ${getBuildingLabel(prop.level, tile)} → 다음: ${getBuildingLabel(nextLevel, tile)}</div>
+      <div class="modal-header-band" style="background:${BM_GROUP_COLORS[tile.group]}">
+        <div class="modal-title">${tile.name} 건물 건설</div>
+        <div class="modal-subtitle">현재: ${getBuildingLabel(prop.level, tile)} · 보유 자금: ${formatMoney(me.money)}</div>
       </div>
-      <div style="text-align:center">
-        ${needsLap ? `<span class="landmark-tag" style="background:#fce8e6;border-color:#d84b42;color:#96231c">🔒 1바퀴 완주 후 건설 가능 (현재 ${me.laps || 0}바퀴)</span>` : ''}
-        ${!needsLap && (isHotel || isLandmark) ? `<span class="landmark-tag">✨ 완공 시 상대 인수 불가!</span>` : ''}
-      </div>
-      <div class="price-table">
-        <div class="price-row"><span>건설 비용</span><strong>${formatMoney(cost)}</strong></div>
-        <div class="price-row"><span>건설 후 통행료</span><strong>${formatMoney(eco.toll[nextLevel])}</strong></div>
-        <div class="price-row"><span>내 보유 자금</span><span>${formatMoney(me.money)}</span></div>
+      <div class="build-options">
+        ${options.map((opt) => {
+          const disabled = opt.locked || me.money < opt.cost;
+          return `
+            <label class="build-option ${opt.level === selectedBuildLevel && !disabled ? 'selected' : ''}" data-level="${opt.level}" style="${opt.locked ? 'opacity:0.55;cursor:not-allowed' : ''}">
+              <span>
+                <input type="radio" name="upLevel" value="${opt.level}" ${opt.level === selectedBuildLevel && !disabled ? 'checked' : ''} ${disabled ? 'disabled' : ''} />
+                <strong>${opt.label}</strong>
+                <small style="color:#6e5a4b;display:block;margin-left:20px">${opt.locked ? '🔒 1바퀴 완주 필요' : `통행료 ${formatMoney(opt.toll)}`}</small>
+              </span>
+              <strong style="color:${disabled ? '#b8322a' : '#1f7a53'}">${formatMoney(opt.cost)}</strong>
+            </label>
+          `;
+        }).join('')}
       </div>
       <div class="modal-actions">
         <button id="btn-modal-skip" class="btn btn-outline-dark">건너뛰기</button>
-        <button id="btn-modal-up" class="btn ${isLandmark ? 'btn-gold' : 'btn-emerald'}" ${canBuild ? '' : 'disabled'}>
-          ${needsLap ? '1바퀴 완주 필요' : (isLandmark ? `${tile.landmark.name} 완공` : `${getBuildingLabel(nextLevel, tile)} 짓기`)}
-        </button>
+        <button id="btn-modal-up" class="btn btn-emerald" ${canAny ? '' : 'disabled'}>건설하기</button>
       </div>
     `;
+
+    content.querySelectorAll('.build-option').forEach((lbl) => {
+      const radio = lbl.querySelector('input');
+      lbl.addEventListener('click', () => {
+        if (radio.disabled) return;
+        selectedBuildLevel = Number(lbl.dataset.level);
+        radio.checked = true;
+        content.querySelectorAll('.build-option').forEach((l) => l.classList.remove('selected'));
+        lbl.classList.add('selected');
+      });
+    });
+
     $('#btn-modal-skip').addEventListener('click', () => sendAction({ type: 'SKIP' }));
-    $('#btn-modal-up').addEventListener('click', () => sendAction({ type: 'UPGRADE' }));
+    $('#btn-modal-up').addEventListener('click', () => sendAction({ type: 'UPGRADE', level: selectedBuildLevel }));
   }
 
   function renderTakeoverModal(act, me, content) {
@@ -1534,8 +1651,8 @@
       </div>
       <ul class="rules-list">
         <li>출발 자금 <strong>${formatMoney(stake.startMoney)}</strong>, 출발지 통과 시 월급 <strong>${formatMoney(stake.salary)}</strong></li>
-        <li><strong>1턴 1단계 건설</strong>: 땅 구매 → 🏡 별장 → 🏢 빌딩 → 🏨 호텔 → 🏛️ <strong>고유 랜드마크</strong></li>
-        <li><strong>호텔은 출발지 1바퀴 완주 후</strong>부터 지을 수 있습니다.</li>
+        <li><strong>건물 건설</strong>: 1바퀴 완주 전엔 <strong>별장·빌딩</strong>까지, 1바퀴 완주 후엔 <strong>호텔</strong>까지 바로 건설 가능!</li>
+        <li><strong>랜드마크</strong>: 호텔 상태에서 다시 방문하면 고유 랜드마크 완공!</li>
         <li><strong>호텔·랜드마크</strong>가 지어진 도시는 <strong>상대가 인수할 수 없습니다!</strong></li>
         <li><strong>팀전</strong>: 같은 팀원의 땅에 도착하면 <strong>통행료 무료!</strong> 상대 팀이 모두 파산하면 승리합니다.</li>
         <li>상대 도시(랜드마크 제외)에 통행료를 낸 뒤 <strong>총 투자금의 1.5배</strong>로 인수할 수 있습니다.</li>
@@ -1642,6 +1759,35 @@
 
   function clone(obj) {
     return JSON.parse(JSON.stringify(obj));
+  }
+
+  function startTurnTimerLoop() {
+    if (turnTimerInterval) clearInterval(turnTimerInterval);
+    turnTimerInterval = setInterval(() => {
+      const timerEl = $('#turn-timer-badge');
+      if (viewState.phase !== 'playing' || !viewState.turnDeadline) {
+        if (timerEl) timerEl.classList.add('hidden');
+        return;
+      }
+
+      const remainMs = viewState.turnDeadline - Date.now();
+      const remainSec = Math.max(0, Math.ceil(remainMs / 1000));
+
+      if (timerEl) {
+        timerEl.classList.remove('hidden');
+        timerEl.textContent = `⏱ ${remainSec}초`;
+        timerEl.classList.toggle('urgent', remainSec <= 7);
+      }
+
+      // 방장만 시간 초과 시 봇 대리 액션 실행 (중복 실행 방지)
+      if (isHost && remainMs <= 0 && hostAutoTriggeredDeadline !== viewState.turnDeadline) {
+        hostAutoTriggeredDeadline = viewState.turnDeadline;
+        const res = engine.runAutoAction();
+        if (res && res.ok) {
+          broadcastState(res.events || []);
+        }
+      }
+    }, 300);
   }
 
   /* ---- Auto Latest-Version Check (GitHub Pages cache bypass) ---- */
