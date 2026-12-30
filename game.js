@@ -1457,9 +1457,9 @@
 
   // --- 카지노 알바 (노가다) ---
   const WORK_UPGRADES = [
-    { key: 'workLv',     name: '칩 닦기 장갑',   icon: '🧤', base: 1000, scale: 1.9,  max: 15, desc: '클릭당 기본 칩 +2' },
-    { key: 'workCritLv', name: '숙련 딜러 교육', icon: '🎯', base: 1500, scale: 2.0,  max: 10, desc: '크리티컬(3배) 확률 +2%' },
-    { key: 'workAutoLv', name: '에너지 드링크',   icon: '⚡', base: 2000, scale: 2.1,  max: 10, desc: '피버 게이지 충전 속도 증가' },
+    { key: 'workLv',     name: '칩 닦기 장갑',   icon: '🧤', base: 100000, scale: 1.9, max: 15, desc: '클릭당 기본 칩 +3,000' },
+    { key: 'workCritLv', name: '숙련 딜러 교육', icon: '🎯', base: 200000, scale: 2.0, max: 10, desc: '크리티컬(3배) 확률 +2%' },
+    { key: 'workAutoLv', name: '에너지 드링크',   icon: '⚡', base: 300000, scale: 2.1, max: 10, desc: '피버 게이지 충전 속도 증가' },
   ];
   let workCombo = 0;
   let workComboTimer = null;
@@ -1471,7 +1471,7 @@
     return Math.floor(u.base * Math.pow(u.scale, state[u.key] || 0));
   }
   function getWorkBaseClick() {
-    return 2 + (state.workLv || 0) * 2;
+    return 2000 + (state.workLv || 0) * 3000;
   }
   function getWorkComboMult() {
     if (workCombo >= 30) return 2.0;
@@ -1939,8 +1939,8 @@
 
     // 6-B. 전 서버 확성기 / 대형 배너 광고 (고액 칩 소각)
     const MEGA_ITEMS = [
-      { id: 'normal', icon: '📢', name: '일반 확성기', price: 1000000, desc: '전 서버 토스트 알림 + 채팅 공지 (최대 50자)' },
-      { id: 'emperor', icon: '👑', name: '황제 확성기', price: 5000000, desc: '전 서버 메인 대형 배너 + 코인 샤워 + 채팅 공지' },
+      { id: 'normal', icon: '📢', name: '일반 확성기', price: 10000000,  desc: '전 서버 토스트 알림 + 채팅 공지 (최대 50자)' },
+      { id: 'emperor', icon: '👑', name: '황제 확성기', price: 500000000, desc: '전 서버 메인 대형 배너 + 코인 샤워 + 채팅 공지' },
     ];
     addSection('전 서버 확성기 (실시간 전체 공지)', MEGA_ITEMS, (it) => {
       const row = document.createElement('div');
@@ -2003,7 +2003,7 @@
     });
 
     // 7. 경주마 작명권 (전체 서버 동기화)
-    const HORSE_RENAME_COST = 100000;
+    const HORSE_RENAME_COST = 100000000;
     addSection('경주마 작명권 (전체 서버 적용)', HORSES, (h) => {
       const row = document.createElement('div');
       row.className = 'shop-item';
@@ -2139,54 +2139,54 @@
     seoul: '서울역',
   };
 
-  // VIP 상점 아이템
+  // VIP 상점 아이템 (실제 자산 분포 기준 평균화)
   const SHOP_AURAS = [
-    { id: 'emerald', name: '에메랄드 링',     icon: '💚', price: 15000,    color: '#10b981', desc: '로비 아바타 초록 오라' },
-    { id: 'gold',    name: '골드 크라운 오라', icon: '👑', price: 50000,    color: '#f7d96c', desc: '황금빛 로비 오라 링' },
-    { id: 'flame',   name: '불꽃 오라',       icon: '🔥', price: 120000,   color: '#f97316', desc: '이글거리는 주황 오라' },
-    { id: 'neon',    name: '네온 펄스',       icon: '💜', price: 250000,   color: '#c084fc', desc: '빛나는 퍼플 펄스 링' },
-    { id: 'diamond', name: '다이아 프리즘',   icon: '💎', price: 1000000,  color: '#67e8f9', desc: '찬란한 아이스 시안 다이아 오라' },
-    { id: 'emperor', name: '임페리얼 골드',   icon: '♛',  price: 10000000, color: '#fde047', desc: '최고급 황제 24K 헤일로 오라' },
+    { id: 'emerald', name: '에메랄드 링',     icon: '💚', price: 5000000,    color: '#10b981', desc: '로비 아바타 초록 오라' },
+    { id: 'gold',    name: '골드 크라운 오라', icon: '👑', price: 15000000,   color: '#f7d96c', desc: '황금빛 로비 오라 링' },
+    { id: 'flame',   name: '불꽃 오라',       icon: '🔥', price: 50000000,   color: '#f97316', desc: '이글거리는 주황 오라' },
+    { id: 'neon',    name: '네온 펄스',       icon: '💜', price: 150000000,  color: '#c084fc', desc: '빛나는 퍼플 펄스 링' },
+    { id: 'diamond', name: '다이아 프리즘',   icon: '💎', price: 1000000000, color: '#67e8f9', desc: '찬란한 아이스 시안 다이아 오라' },
+    { id: 'emperor', name: '임페리얼 골드',   icon: '♛',  price: 5000000000, color: '#fde047', desc: '최고급 황제 24K 헤일로 오라' },
   ];
   const SHOP_COLORS = [
-    { id: 'sky',      name: '스카이 블루',     icon: '🔵', price: 10000,   hex: '#38bdf8' },
-    { id: 'gold',     name: '로열 골드',       icon: '🟡', price: 40000,   hex: '#f7d96c' },
-    { id: 'crimson',  name: '크림슨 레드',     icon: '🔴', price: 80000,   hex: '#fb7185' },
-    { id: 'emerald',  name: '에메랄드 네온',   icon: '🟢', price: 150000,  hex: '#34d399' },
-    { id: 'platinum', name: '플래티넘 화이트', icon: '🤍', price: 1000000, hex: '#f8fafc' },
-    { id: 'aurora_c', name: '로열 오로라',     icon: '✨', price: 5000000, hex: '#67e8f9' },
+    { id: 'sky',      name: '스카이 블루',     icon: '🔵', price: 3000000,    hex: '#38bdf8' },
+    { id: 'gold',     name: '로열 골드',       icon: '🟡', price: 10000000,   hex: '#f7d96c' },
+    { id: 'crimson',  name: '크림슨 레드',     icon: '🔴', price: 30000000,   hex: '#fb7185' },
+    { id: 'emerald',  name: '에메랄드 네온',   icon: '🟢', price: 80000000,   hex: '#34d399' },
+    { id: 'platinum', name: '플래티넘 화이트', icon: '🤍', price: 500000000,  hex: '#f8fafc' },
+    { id: 'aurora_c', name: '로열 오로라',     icon: '✨', price: 3000000000, hex: '#67e8f9' },
   ];
   const SHOP_FLEX = [
-    { id: 'watch',       name: '골드 워치',          icon: '⌚',  price: 30000 },
-    { id: 'car',         name: '슈퍼카',             icon: '🏎️', price: 150000 },
-    { id: 'yacht',       name: '프라이빗 요트',      icon: '🛥️', price: 400000 },
-    { id: 'pent',        name: '펜트하우스',         icon: '🏙️', price: 1000000 },
-    { id: 'jet',         name: '전용기',             icon: '✈️', price: 3000000 },
-    { id: 'island',      name: '프라이빗 아일랜드',  icon: '🏝️', price: 10000000 },
-    { id: 'castle',      name: '로열 캐슬',          icon: '🏰', price: 30000000 },
-    { id: 'crown_logo',  name: '임페리얼 다이아 엠블럼', icon: '♛', price: 100000000 },
-    { id: 'casino_deed', name: 'ROYAL CLUB 인수 증서', icon: '👑', price: 300000000 },
+    { id: 'watch',       name: '골드 워치',          icon: '⌚',  price: 10000000 },
+    { id: 'car',         name: '슈퍼카',             icon: '🏎️', price: 50000000 },
+    { id: 'yacht',       name: '프라이빗 요트',      icon: '🛥️', price: 200000000 },
+    { id: 'pent',        name: '펜트하우스',         icon: '🏙️', price: 500000000 },
+    { id: 'jet',         name: '전용기',             icon: '✈️', price: 2000000000 },
+    { id: 'island',      name: '프라이빗 아일랜드',  icon: '🏝️', price: 10000000000 },
+    { id: 'castle',      name: '로열 캐슬',          icon: '🏰', price: 30000000000 },
+    { id: 'crown_logo',  name: '임페리얼 다이아 엠블럼', icon: '♛', price: 100000000000 },
+    { id: 'casino_deed', name: 'ROYAL CLUB 인수 증서', icon: '👑', price: 500000000000 },
   ];
   const SHOP_EFFECTS = [
-    { id: 'champagne', name: '샴페인 건배', icon: '🥂', price: 5000,  desc: '금화 샤워 + 채팅 축배 공지' },
-    { id: 'fireworks', name: '불꽃놀이',    icon: '🎆', price: 10000, desc: '빅윈 배너 + 대형 금화 샤워' },
+    { id: 'champagne', name: '샴페인 건배', icon: '🥂', price: 1000000, desc: '금화 샤워 + 채팅 축배 공지' },
+    { id: 'fireworks', name: '불꽃놀이',    icon: '🎆', price: 5000000, desc: '빅윈 배너 + 대형 금화 샤워' },
   ];
   const SHOP_AVATARS = [
-    { av: '🦋', name: '신비 나비',      price: 5000 },
-    { av: '🌸', name: '벚꽃 요정',      price: 8000 },
-    { av: '🐰', name: '흰 토끼',        price: 10000 },
-    { av: '🐻', name: '꿀곰',           price: 12000 },
-    { av: '🐬', name: '돌고래',         price: 18000 },
-    { av: '🦢', name: '순백 백조',      price: 25000 },
-    { av: '🦩', name: '플라밍고',       price: 35000 },
-    { av: '🧚', name: '숲의 요정',      price: 55000 },
-    { av: '🧜', name: '바다 인어',      price: 80000 },
-    { av: '🐉', name: '황금 용',        price: 150000 },
-    { av: '🦚', name: '화려한 공작',    price: 250000 },
-    { av: '🌟', name: '슈퍼스타',       price: 500000 },
-    { av: '♛',  name: '황제 엠블럼',    price: 2000000 },
-    { av: '💠', name: '다이아 크레스트', price: 10000000 },
-    { av: '🌌', name: '갤럭시 엠페러',  price: 30000000 },
+    { av: '🦋', name: '신비 나비',      price: 1000000 },
+    { av: '🌸', name: '벚꽃 요정',      price: 2000000 },
+    { av: '🐰', name: '흰 토끼',        price: 3000000 },
+    { av: '🐻', name: '꿀곰',           price: 5000000 },
+    { av: '🐬', name: '돌고래',         price: 10000000 },
+    { av: '🦢', name: '순백 백조',      price: 15000000 },
+    { av: '🦩', name: '플라밍고',       price: 25000000 },
+    { av: '🧚', name: '숲의 요정',      price: 50000000 },
+    { av: '🧜', name: '바다 인어',      price: 80000000 },
+    { av: '🐉', name: '황금 용',        price: 150000000 },
+    { av: '🦚', name: '화려한 공작',    price: 300000000 },
+    { av: '🌟', name: '슈퍼스타',       price: 500000000 },
+    { av: '♛',  name: '황제 엠블럼',    price: 1500000000 },
+    { av: '💠', name: '다이아 크레스트', price: 5000000000 },
+    { av: '🌌', name: '갤럭시 엠페러',  price: 10000000000 },
   ];
   const SHOP_THEMES = [
     {
@@ -2196,49 +2196,49 @@
       runnerTrim: 'rgba(229,192,123,0.22)', dust: '247,217,108', sofa: '#581c2e',
     },
     {
-      id: 'emerald', name: '마카오 에메랄드', icon: '💚', price: 30000, desc: '고급 에메랄드 벨벳 플로어',
+      id: 'emerald', name: '마카오 에메랄드', icon: '💚', price: 10000000, desc: '고급 에메랄드 벨벳 플로어',
       f0: '#14382f', f1: '#0c231e', f2: '#06110e', pattern: 'rgba(52,211,153,0.05)',
       wall: 'rgba(20,52,44,0.95)', trim: 'rgba(229,192,123,0.42)', runner: 'rgba(16,120,88,0.52)',
       runnerTrim: 'rgba(229,192,123,0.28)', dust: '110,231,183', sofa: '#0f4c3a',
     },
     {
-      id: 'velvet', name: '크림슨 벨벳', icon: '🌹', price: 80000, desc: '와인빛 VIP 룸 & 골드 트림',
+      id: 'velvet', name: '크림슨 벨벳', icon: '🌹', price: 30000000, desc: '와인빛 VIP 룸 & 골드 트림',
       f0: '#3a1422', f1: '#230b15', f2: '#11050a', pattern: 'rgba(244,63,94,0.05)',
       wall: 'rgba(68,18,32,0.95)', trim: 'rgba(247,217,108,0.46)', runner: 'rgba(159,18,57,0.5)',
       runnerTrim: 'rgba(247,217,108,0.28)', dust: '251,113,133', sofa: '#6d1230',
     },
     {
-      id: 'cyber', name: '네온 시티', icon: '🌆', price: 150000, desc: '사이버 퍼플 & 시안 네온',
+      id: 'cyber', name: '네온 시티', icon: '🌆', price: 80000000, desc: '사이버 퍼플 & 시안 네온',
       f0: '#1d1b42', f1: '#11102a', f2: '#070614', pattern: 'rgba(56,189,248,0.06)',
       wall: 'rgba(28,22,68,0.95)', trim: 'rgba(56,189,248,0.5)', runner: 'rgba(126,34,206,0.45)',
       runnerTrim: 'rgba(56,189,248,0.32)', dust: '56,189,248', sofa: '#3b1d70',
     },
     {
-      id: 'sakura', name: '벚꽃 라운지', icon: '🌸', price: 250000, desc: '로즈골드 & 핑크 꽃잎 라운지',
+      id: 'sakura', name: '벚꽃 라운지', icon: '🌸', price: 200000000, desc: '로즈골드 & 핑크 꽃잎 라운지',
       f0: '#362135', f1: '#201321', f2: '#100912', pattern: 'rgba(244,114,182,0.055)',
       wall: 'rgba(62,32,56,0.95)', trim: 'rgba(249,168,212,0.48)', runner: 'rgba(190,24,93,0.42)',
       runnerTrim: 'rgba(253,224,71,0.24)', dust: '249,168,212', sofa: '#702459',
     },
     {
-      id: 'aurora', name: '오로라 글래스', icon: '🧊', price: 1000000, desc: '북극광 에메랄드 & 딥 네이비',
+      id: 'aurora', name: '오로라 글래스', icon: '🧊', price: 1000000000, desc: '북극광 에메랄드 & 딥 네이비',
       f0: '#0f3042', f1: '#091f2e', f2: '#040f18', pattern: 'rgba(103,232,249,0.065)',
       wall: 'rgba(12,48,68,0.95)', trim: 'rgba(103,232,249,0.52)', runner: 'rgba(20,184,166,0.42)',
       runnerTrim: 'rgba(167,243,208,0.34)', dust: '103,232,249', sofa: '#0f4c5c',
     },
     {
-      id: 'royal_gold', name: '골든 팰리스', icon: '🏛️', price: 5000000, desc: '24K 순금 대리석 궁전 라운지',
+      id: 'royal_gold', name: '골든 팰리스', icon: '🏛️', price: 3000000000, desc: '24K 순금 대리석 궁전 라운지',
       f0: '#3d2e14', f1: '#241a0b', f2: '#120d05', pattern: 'rgba(253,224,71,0.075)',
       wall: 'rgba(72,52,18,0.96)', trim: 'rgba(253,224,71,0.6)', runner: 'rgba(161,98,7,0.52)',
       runnerTrim: 'rgba(254,240,138,0.42)', dust: '253,224,71', sofa: '#6b4708',
     },
     {
-      id: 'galaxy', name: '코스믹 갤럭시', icon: '🌌', price: 20000000, desc: '은하수 인디고 & 스타더스트 라운지',
+      id: 'galaxy', name: '코스믹 갤럭시', icon: '🌌', price: 7000000000, desc: '은하수 인디고 & 스타더스트 라운지',
       f0: '#23164d', f1: '#120b2e', f2: '#060414', pattern: 'rgba(192,132,252,0.08)',
       wall: 'rgba(38,20,78,0.96)', trim: 'rgba(216,180,254,0.58)', runner: 'rgba(91,33,182,0.48)',
       runnerTrim: 'rgba(125,211,252,0.38)', dust: '216,180,254', sofa: '#3b1566',
     },
     {
-      id: 'obsidian', name: '블랙 다이아몬드', icon: '💠', price: 50000000, desc: '최고급 옵시디언 & 플래티넘 하이롤러',
+      id: 'obsidian', name: '블랙 다이아몬드', icon: '💠', price: 10000000000, desc: '최고급 옵시디언 & 플래티넘 하이롤러',
       f0: '#22262e', f1: '#0f1217', f2: '#050608', pattern: 'rgba(248,250,252,0.07)',
       wall: 'rgba(24,28,36,0.98)', trim: 'rgba(226,232,240,0.68)', runner: 'rgba(51,65,85,0.58)',
       runnerTrim: 'rgba(103,232,249,0.45)', dust: '226,232,240', sofa: '#1e293b',
@@ -9344,15 +9344,15 @@
     startSync();
     maybeShowNewYearNotice();
 
-    // 접속 유지 보상 (총자산 지갑+통장 기준 · 1억 이하 분당 +100만 칩)
+    // 접속 유지 보상 (총자산 지갑+통장 기준 · 1억 이하 분당 +10만 칩)
     setInterval(() => {
       if (!state.loggedIn) return;
       const totalWealth = (Number(state.chips) || 0) + (Number(state.bankBalance) || 0);
-      const bonus = totalWealth <= 100000000 ? 1000000 : 5;
+      const bonus = totalWealth <= 100000000 ? 100000 : 5;
       state.chips += bonus;
       saveState();
       updateHeader();
-      if (bonus >= 1000000) {
+      if (bonus >= 100000) {
         toast(`🎁 지원금 +${fmt(bonus)} 칩 지급! (1억 이하 분당 자동)`, 'win');
       }
     }, 60000);
@@ -9366,7 +9366,7 @@
     checkSeasonReset(true);
 
     // 새 패치 배포 감지 시 안전한 타이밍(진행 중인 판·베팅 없음)에만 자동 새로고침
-    const APP_VERSION = '20261231y';
+    const APP_VERSION = '20270101a';
     const RELOAD_GUARD_KEY = 'vip_reloaded_for_ver';
     let pendingReloadVer = '';
     let pendingReloadTimer = null;
