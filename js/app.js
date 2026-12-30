@@ -28,6 +28,8 @@
   let activeTab = 'players';
   let unreadChat = 0;
   let diceAnimTimer = null;
+  let pendingRenderTimer = null;
+  let isDiceRolling = false;
   let lastModalSignature = '';
   let selectedBuildLevel = 0;
 
@@ -188,6 +190,7 @@
       if (confirm('현재 게임에서 나가시겠습니까?')) leaveToLobby();
     });
     $('#btn-start-game').addEventListener('click', () => sendAction({ type: 'START_GAME' }));
+    $('#btn-ready-toggle').addEventListener('click', () => sendAction({ type: 'TOGGLE_READY' }));
 
     // Dice & Island Fine
     $('#btn-roll-dice').addEventListener('click', () => {
@@ -317,6 +320,9 @@
   }
 
   function leaveToLobby(message) {
+    if (diceAnimTimer) { clearTimeout(diceAnimTimer); diceAnimTimer = null; }
+    if (pendingRenderTimer) { clearTimeout(pendingRenderTimer); pendingRenderTimer = null; }
+    isDiceRolling = false;
     net.disconnect();
     isHost = false;
     roomCode = '';
@@ -350,8 +356,11 @@
         return;
       }
       const joined = engine.getPlayer(peerId);
-      broadcastState([{ type: 'toast', text: `${joined.name}님이 입장했습니다!` }]);
-      broadcastChat({ system: true, text: `${joined.name}님이 입장했습니다.` });
+      const joinText = res.midGame
+        ? `${joined.name}님이 게임 중간에 참여했습니다!`
+        : `${joined.name}님이 입장했습니다!`;
+      broadcastState([{ type: 'toast', text: joinText }]);
+      broadcastChat({ system: true, text: joinText });
       return;
     }
 
@@ -449,6 +458,9 @@
         if (playerId !== myId) return;
         result = engine.startGame();
         break;
+      case 'TOGGLE_READY':
+        result = engine.toggleReady(playerId);
+        break;
       case 'RESTART':
         if (playerId !== myId) return;
         result = engine.startGame();
@@ -517,20 +529,26 @@
 
   /* ---- Apply State & Events ---- */
   function applyStateUpdate(events) {
-    // Handle events
+    let hasDiceRoll = false;
+    let diceInfo = null;
+    const deferredEvents = [];
+
     events.forEach((ev) => {
       if (ev.type === 'dice_roll') {
-        animateDiceRoll(ev.d1, ev.d2, ev.isDouble);
-      } else if (ev.type === 'sound') {
-        soundFX.play(ev.sound);
-      } else if (ev.type === 'toast') {
-        showToast(ev.text);
-      } else if (ev.type === 'move') {
-        soundFX.play('step');
+        hasDiceRoll = true;
+        diceInfo = ev;
+      } else if (ev.type === 'sound' || ev.type === 'toast' || ev.type === 'move') {
+        deferredEvents.push(ev);
       }
     });
 
     if (viewState.phase === 'lobby') {
+      if (pendingRenderTimer) { clearTimeout(pendingRenderTimer); pendingRenderTimer = null; }
+      isDiceRolling = false;
+      deferredEvents.forEach((ev) => {
+        if (ev.type === 'toast') showToast(ev.text);
+        if (ev.type === 'sound') soundFX.play(ev.sound);
+      });
       $('#game-view').classList.add('hidden');
       $('#lobby-view').classList.remove('hidden');
       renderWaitingRoom();
@@ -540,6 +558,35 @@
     // Playing or Ended
     $('#lobby-view').classList.add('hidden');
     $('#game-view').classList.remove('hidden');
+
+    if (hasDiceRoll && diceInfo) {
+      // 주사위 굴리는 동안에는 결과 모달/말 이동을 잠시 미뤄서 주사위를 충분히 보게 함
+      if (pendingRenderTimer) clearTimeout(pendingRenderTimer);
+      $('#btn-roll-dice').classList.add('hidden');
+      $('#btn-pay-island').classList.add('hidden');
+      $('#modal-backdrop').classList.add('hidden');
+      $('#center-status-text').textContent = '주사위가 구르는 중...';
+
+      animateDiceRoll(diceInfo.d1, diceInfo.d2, diceInfo.isDouble, () => {
+        deferredEvents.forEach((ev) => {
+          if (ev.type === 'sound') soundFX.play(ev.sound);
+          else if (ev.type === 'toast') showToast(ev.text);
+          else if (ev.type === 'move') soundFX.play('step');
+        });
+        pendingRenderTimer = setTimeout(() => {
+          pendingRenderTimer = null;
+          renderGame();
+        }, 320);
+      });
+      return;
+    }
+
+    deferredEvents.forEach((ev) => {
+      if (ev.type === 'sound') soundFX.play(ev.sound);
+      else if (ev.type === 'toast') showToast(ev.text);
+      else if (ev.type === 'move') soundFX.play('step');
+    });
+
     renderGame();
   }
 
@@ -554,8 +601,11 @@
       const p = players[i];
       if (p) {
         const isMe = p.id === myId;
+        const isReady = p.isHost || p.ready;
+        const statusLabel = p.isHost ? '방장' : (p.ready ? '준비 완료' : '대기 중');
+        const statusClass = p.isHost ? 'host' : (p.ready ? 'ready' : 'waiting');
         html += `
-          <div class="waiting-player-card ${isMe ? 'is-me' : ''}">
+          <div class="waiting-player-card ${isMe ? 'is-me' : ''} ${p.ready && !p.isHost ? 'is-ready' : ''}">
             <div class="player-avatar" style="background:${p.color}">${p.emoji}</div>
             <div class="waiting-player-info">
               <div class="waiting-player-name">
@@ -563,8 +613,9 @@
                 ${p.isHost ? '<span class="badge-host">방장</span>' : ''}
                 ${isMe ? '<span class="badge-me">나</span>' : ''}
               </div>
-              <div class="hint-text">준비 완료</div>
+              <div class="ready-status ${statusClass}">${isReady && !p.isHost ? '✅ ' : ''}${statusLabel}</div>
             </div>
+            <span class="ready-badge ${statusClass}">${statusLabel}</span>
           </div>
         `;
       } else {
@@ -574,15 +625,40 @@
     list.innerHTML = html;
 
     const startBtn = $('#btn-start-game');
+    const readyBtn = $('#btn-ready-toggle');
     const hint = $('#waiting-host-hint');
+    const guests = players.filter((p) => !p.isHost);
+    const allGuestsReady = guests.length > 0 && guests.every((p) => p.ready);
+
     if (isHost) {
+      readyBtn.classList.add('hidden');
       startBtn.classList.remove('hidden');
-      const canStart = players.length >= BM_CONSTANTS.MIN_PLAYERS;
+      const canStart = players.length >= BM_CONSTANTS.MIN_PLAYERS && allGuestsReady;
       startBtn.disabled = !canStart;
-      hint.textContent = canStart ? '모두 모였다면 게임을 시작하세요!' : '최소 2명이 모이면 시작할 수 있습니다.';
+      if (players.length < BM_CONSTANTS.MIN_PLAYERS) {
+        hint.textContent = '최소 2명이 모이면 시작할 수 있습니다.';
+      } else if (!allGuestsReady) {
+        hint.textContent = '모든 참가자가 [준비]를 누르면 시작할 수 있습니다.';
+      } else {
+        hint.textContent = '모두 준비 완료! 게임을 시작하세요.';
+      }
     } else {
       startBtn.classList.add('hidden');
-      hint.textContent = '방장이 게임을 시작하길 기다리는 중...';
+      const me = players.find((p) => p.id === myId);
+      if (me) {
+        readyBtn.classList.remove('hidden');
+        if (me.ready) {
+          readyBtn.textContent = '준비 취소';
+          readyBtn.className = 'btn btn-outline-dark btn-lg';
+          hint.textContent = '준비 완료! 방장이 시작하길 기다리는 중...';
+        } else {
+          readyBtn.textContent = '준비';
+          readyBtn.className = 'btn btn-emerald btn-lg';
+          hint.textContent = '준비를 눌러 게임 시작을 기다리세요.';
+        }
+      } else {
+        readyBtn.classList.add('hidden');
+      }
     }
   }
 
@@ -742,29 +818,54 @@
     el.innerHTML = html;
   }
 
-  function animateDiceRoll(final1, final2, isDouble) {
+  function animateDiceRoll(final1, final2, isDouble, onDone) {
     soundFX.play('dice');
+    isDiceRolling = true;
     const d1El = $('#die-1');
     const d2El = $('#die-2');
     const resEl = $('#dice-result-text');
+    d1El.classList.remove('settled');
+    d2El.classList.remove('settled');
     d1El.classList.add('rolling');
     d2El.classList.add('rolling');
     resEl.textContent = '굴리는 중...';
 
-    if (diceAnimTimer) clearInterval(diceAnimTimer);
-    let ticks = 0;
-    diceAnimTimer = setInterval(() => {
-      ticks += 1;
-      renderDice(Math.floor(Math.random() * 6) + 1, Math.floor(Math.random() * 6) + 1);
-      if (ticks >= 8) {
-        clearInterval(diceAnimTimer);
-        diceAnimTimer = null;
-        d1El.classList.remove('rolling');
-        d2El.classList.remove('rolling');
-        renderDice(final1, final2);
-        resEl.textContent = `${final1} + ${final2} = ${final1 + final2}${isDouble ? '  ✨ 더블!' : ''}`;
+    if (diceAnimTimer) {
+      clearTimeout(diceAnimTimer);
+      diceAnimTimer = null;
+    }
+
+    // 점점 느려지는 타이밍 (총 약 1.35초)
+    const schedule = [60, 60, 65, 70, 75, 85, 95, 110, 130, 155, 185, 220];
+    let step = 0;
+
+    const tick = () => {
+      if (step < schedule.length) {
+        renderDice(Math.floor(Math.random() * 6) + 1, Math.floor(Math.random() * 6) + 1);
+        diceAnimTimer = setTimeout(tick, schedule[step]);
+        step += 1;
+        return;
       }
-    }, 65);
+
+      diceAnimTimer = null;
+      isDiceRolling = false;
+      d1El.classList.remove('rolling');
+      d2El.classList.remove('rolling');
+      renderDice(final1, final2);
+      d1El.classList.add('settled');
+      d2El.classList.add('settled');
+      soundFX.play('dice_land');
+      resEl.textContent = `${final1} + ${final2} = ${final1 + final2}${isDouble ? '  ✨ 더블!' : ''}`;
+
+      if (typeof onDone === 'function') {
+        diceAnimTimer = setTimeout(() => {
+          diceAnimTimer = null;
+          onDone();
+        }, 420);
+      }
+    };
+
+    tick();
   }
 
   /* ---- Pending Action Modals ---- */

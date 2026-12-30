@@ -483,6 +483,48 @@ input[type="text"]:focus {
   background: #f0f9f4;
 }
 
+.waiting-player-card.is-ready {
+  border-color: #2aa06d;
+  box-shadow: 0 0 0 2px rgba(42, 160, 109, 0.16);
+}
+
+.ready-status {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.ready-status.ready {
+  color: #146c43;
+}
+
+.ready-status.host {
+  color: #8c620a;
+}
+
+.ready-badge {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.ready-badge.ready {
+  background: #d9f5e6;
+  color: #11623d;
+}
+
+.ready-badge.waiting {
+  background: #eee6d8;
+  color: #776554;
+}
+
+.ready-badge.host {
+  background: #fff0c2;
+  color: #7c5600;
+}
+
 .player-avatar {
   width: 36px;
   height: 36px;
@@ -935,15 +977,25 @@ input[type="text"]:focus {
 }
 
 .die.rolling {
-  animation: diceRoll 0.14s linear infinite;
+  animation: diceRoll 0.24s ease-in-out infinite;
+}
+
+.die.settled {
+  animation: diceSettle 0.28s ease-out;
 }
 
 @keyframes diceRoll {
-  0% { transform: rotate(0deg) scale(1.06); }
-  25% { transform: rotate(18deg) translateY(-5px) scale(1.1); }
-  50% { transform: rotate(-14deg) translateY(2px) scale(1.04); }
-  75% { transform: rotate(10deg) translateY(-4px) scale(1.08); }
-  100% { transform: rotate(0deg) scale(1.06); }
+  0% { transform: rotate(0deg) translateY(0) scale(1.06); }
+  25% { transform: rotate(22deg) translateY(-10px) scale(1.12); }
+  50% { transform: rotate(-18deg) translateY(3px) scale(1.03); }
+  75% { transform: rotate(14deg) translateY(-7px) scale(1.09); }
+  100% { transform: rotate(0deg) translateY(0) scale(1.06); }
+}
+
+@keyframes diceSettle {
+  0% { transform: scale(1.22) translateY(-6px); }
+  55% { transform: scale(0.95) translateY(2px); }
+  100% { transform: scale(1) translateY(0); }
 }
 
 .pip {

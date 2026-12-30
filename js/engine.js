@@ -49,15 +49,24 @@ class GameEngine {
   }
 
   addPlayer({ id, name, tokenId, isHost = false }) {
-    if (this.state.phase !== 'lobby') return { ok: false, error: '이미 게임이 진행 중인 방입니다.' };
-    if (this.state.players.length >= BM_CONSTANTS.MAX_PLAYERS) return { ok: false, error: '방이 가득 찼습니다 (최대 4명).' };
-    if (this.getPlayer(id)) return { ok: true };
+    if (this.state.phase === 'ended') return { ok: false, error: '이미 종료된 방입니다.' };
+    if (this.getPlayer(id)) return { ok: true, midGame: false };
 
-    const usedTokens = new Set(this.state.players.map((p) => p.tokenId));
+    const activeCount = this.state.phase === 'playing'
+      ? this.state.players.filter((p) => !p.bankrupt).length
+      : this.state.players.length;
+    if (activeCount >= BM_CONSTANTS.MAX_PLAYERS) {
+      return { ok: false, error: '방이 가득 찼습니다 (최대 4명).' };
+    }
+
+    const usedTokens = new Set(
+      this.state.players.filter((p) => !p.bankrupt).map((p) => p.tokenId)
+    );
     let chosen = BM_TOKENS.find((t) => t.id === tokenId && !usedTokens.has(t.id));
     if (!chosen) chosen = BM_TOKENS.find((t) => !usedTokens.has(t.id)) || BM_TOKENS[0];
 
-    this.state.players.push({
+    const isMidGame = this.state.phase === 'playing';
+    const newPlayer = {
       id,
       name: (name || '플레이어').trim().slice(0, 10) || '플레이어',
       tokenId: chosen.id,
@@ -70,9 +79,32 @@ class GameEngine {
       spaceReady: false,
       bankrupt: false,
       isHost,
-    });
+      ready: isHost,
+    };
 
-    return { ok: true };
+    this.state.players.push(newPlayer);
+
+    if (isMidGame) {
+      this.addLog(`${newPlayer.name}님이 게임 중간에 참여했습니다! (출발 자금 ${formatMoney(BM_CONSTANTS.START_MONEY)})`, 'key');
+    }
+
+    return { ok: true, midGame: isMidGame };
+  }
+
+  toggleReady(playerId) {
+    if (this.state.phase !== 'lobby') return { ok: false };
+    const player = this.getPlayer(playerId);
+    if (!player || player.isHost) return { ok: false };
+    player.ready = !player.ready;
+    return {
+      ok: true,
+      events: [{ type: 'toast', text: `${player.name}님 ${player.ready ? '준비 완료!' : '준비 취소'}` }],
+    };
+  }
+
+  areAllGuestsReady() {
+    const guests = this.state.players.filter((p) => !p.isHost);
+    return guests.length > 0 && guests.every((p) => p.ready);
   }
 
   removePlayer(id) {
@@ -114,6 +146,9 @@ class GameEngine {
     if (this.state.players.length < BM_CONSTANTS.MIN_PLAYERS) {
       return { ok: false, error: `최소 ${BM_CONSTANTS.MIN_PLAYERS}명이 모여야 시작할 수 있습니다.` };
     }
+    if (this.state.phase === 'lobby' && !this.areAllGuestsReady()) {
+      return { ok: false, error: '모든 참가자가 준비를 완료해야 시작할 수 있습니다.' };
+    }
     this.state.phase = 'playing';
     this.state.properties = {};
     this.state.welfareFund = 0;
@@ -131,6 +166,7 @@ class GameEngine {
       p.escapeCards = 0;
       p.spaceReady = false;
       p.bankrupt = false;
+      p.ready = p.isHost;
     });
     this.addLog(`게임 시작! 출발 자금 ${formatMoney(BM_CONSTANTS.START_MONEY)}이 지급되었습니다.`, 'money');
     return { ok: true, events: [{ type: 'toast', text: '게임이 시작되었습니다!' }] };

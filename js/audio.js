@@ -42,10 +42,17 @@ class SoundFX {
   play(name) {
     if (!this.enabled) return;
     switch (name) {
-      case 'dice':
-        for (let i = 0; i < 6; i++) {
-          this.tone(180 + Math.random() * 240, 0.05, 'square', 0.05, i * 0.06);
-        }
+      case 'dice': {
+        // 점점 느려지는 현실감 있는 주사위 구르는 소리
+        const delays = [0, 0.07, 0.14, 0.22, 0.31, 0.42, 0.55, 0.7, 0.88, 1.08];
+        delays.forEach((d, idx) => {
+          this.tone(170 + (idx % 3) * 75 + Math.random() * 140, 0.055, 'square', 0.055, d);
+        });
+        break;
+      }
+      case 'dice_land':
+        this.tone(160, 0.09, 'triangle', 0.14, 0);
+        this.tone(280, 0.06, 'sine', 0.09, 0.05);
         break;
       case 'step':
         this.tone(360, 0.07, 'sine', 0.09, 0);
