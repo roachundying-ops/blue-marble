@@ -63,7 +63,11 @@ class GameEngine {
       this.state.players.filter((p) => !p.bankrupt).map((p) => p.tokenId)
     );
     let chosen = BM_TOKENS.find((t) => t.id === tokenId && !usedTokens.has(t.id));
-    if (!chosen) chosen = BM_TOKENS.find((t) => !usedTokens.has(t.id)) || BM_TOKENS[0];
+    let reassigned = false;
+    if (!chosen) {
+      chosen = BM_TOKENS.find((t) => !usedTokens.has(t.id)) || BM_TOKENS[0];
+      reassigned = true;
+    }
 
     const isMidGame = this.state.phase === 'playing';
     const newPlayer = {
@@ -88,7 +92,26 @@ class GameEngine {
       this.addLog(`${newPlayer.name}님이 게임 중간에 참여했습니다! (출발 자금 ${formatMoney(BM_CONSTANTS.START_MONEY)})`, 'key');
     }
 
-    return { ok: true, midGame: isMidGame };
+    return { ok: true, midGame: isMidGame, reassigned, assignedToken: chosen };
+  }
+
+  changeToken(playerId, tokenId) {
+    if (this.state.phase !== 'lobby') return { ok: false, error: '게임 시작 전 대기실에서만 변경할 수 있습니다.' };
+    const player = this.getPlayer(playerId);
+    if (!player) return { ok: false };
+    if (player.tokenId === tokenId) return { ok: true };
+
+    const takenBy = this.state.players.find((p) => p.id !== playerId && p.tokenId === tokenId);
+    if (takenBy) {
+      return { ok: false, error: `이미 ${takenBy.name}님이 사용 중인 말입니다.` };
+    }
+    const token = BM_TOKENS.find((t) => t.id === tokenId);
+    if (!token) return { ok: false };
+
+    player.tokenId = token.id;
+    player.color = token.color;
+    player.emoji = token.emoji;
+    return { ok: true, events: [{ type: 'toast', text: `${player.name}님이 말을 ${token.emoji} ${token.label}(으)로 변경했습니다.` }] };
   }
 
   toggleReady(playerId) {

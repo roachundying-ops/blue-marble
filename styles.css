@@ -322,6 +322,47 @@ input[type="text"]:focus {
   color: var(--ink);
 }
 
+.token-picker.compact {
+  gap: 8px;
+}
+
+.token-picker.compact .token-option {
+  padding: 7px 6px;
+}
+
+.token-picker.compact .token-emoji-dot {
+  width: 30px;
+  height: 30px;
+  font-size: 1.05rem;
+}
+
+.token-option.taken {
+  opacity: 0.42;
+  cursor: not-allowed;
+  background: #f0e8da;
+  border-color: #d6c8b2;
+  filter: grayscale(0.4);
+}
+
+.token-option.taken:hover {
+  transform: none;
+  border-color: #d6c8b2;
+}
+
+.token-taken-tag {
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: var(--crimson);
+}
+
+.waiting-token-section {
+  margin-bottom: 14px;
+  padding: 10px;
+  background: #f8f2e6;
+  border: 1px solid #e1d4bd;
+  border-radius: var(--radius-sm);
+}
+
 .lobby-actions-grid {
   display: grid;
   grid-template-columns: 1fr 1.2fr;

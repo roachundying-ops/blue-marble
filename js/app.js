@@ -35,6 +35,8 @@
   let displayPos = {}; // playerId -> visually rendered tile index
   let lastModalSignature = '';
   let selectedBuildLevel = 0;
+  let pendingUpdateVersion = null;
+  let notifiedUpdateVersion = null;
 
   // Power gauge state
   let isCharging = false;
@@ -376,6 +378,13 @@
     $('#modal-backdrop').classList.add('hidden');
     if (message) showLobbyStatus(message, 'error');
     else $('#lobby-status').classList.add('hidden');
+
+    // 게임/대기실 중 미뤄둔 업데이트가 있으면 로비로 나온 시점에 안전하게 적용
+    if (pendingUpdateVersion) {
+      const targetVer = pendingUpdateVersion;
+      pendingUpdateVersion = null;
+      applyReloadToVersion(targetVer);
+    }
   }
 
   /* ---- Host Message Router ---- */
@@ -398,8 +407,15 @@
       const joinText = res.midGame
         ? `${joined.name}님이 게임 중간에 참여했습니다!`
         : `${joined.name}님이 입장했습니다!`;
-      broadcastState([{ type: 'toast', text: joinText }]);
+      const events = [{ type: 'toast', text: joinText }];
+      broadcastState(events);
       broadcastChat({ system: true, text: joinText });
+      if (res.reassigned && res.assignedToken) {
+        net.sendToClient(conn, {
+          type: 'TOAST',
+          text: `선택하신 말이 이미 사용 중이어서 ${res.assignedToken.emoji} ${res.assignedToken.label}(으)로 배정되었습니다.`,
+        });
+      }
       return;
     }
 
@@ -458,6 +474,10 @@
       soundFX.play('emoji');
       return;
     }
+    if (msg.type === 'TOAST' && msg.text) {
+      showToast(msg.text);
+      return;
+    }
   }
 
   /* ---- Action Dispatch ---- */
@@ -499,6 +519,13 @@
         break;
       case 'TOGGLE_READY':
         result = engine.toggleReady(playerId);
+        break;
+      case 'CHANGE_TOKEN':
+        result = engine.changeToken(playerId, action.tokenId);
+        if (!result.ok && result.error && playerId !== myId) {
+          const clientConn = net.clients.get(playerId);
+          net.sendToClient(clientConn, { type: 'TOAST', text: result.error });
+        }
         break;
       case 'RESTART':
         if (playerId !== myId) return;
@@ -761,6 +788,7 @@
       }
     }
     list.innerHTML = html;
+    renderWaitingTokenPicker(players);
 
     const startBtn = $('#btn-start-game');
     const readyBtn = $('#btn-ready-toggle');
@@ -798,6 +826,35 @@
         readyBtn.classList.add('hidden');
       }
     }
+  }
+
+  function renderWaitingTokenPicker(players) {
+    const wrap = $('#waiting-token-picker');
+    if (!wrap) return;
+    const me = players.find((p) => p.id === myId);
+    const myTokenId = me ? me.tokenId : selectedTokenId;
+
+    wrap.innerHTML = BM_TOKENS.map((t) => {
+      const owner = players.find((p) => p.tokenId === t.id);
+      const isMine = myTokenId === t.id;
+      const isTaken = Boolean(owner && owner.id !== myId);
+      return `
+        <button type="button" class="token-option ${isMine ? 'selected' : ''} ${isTaken ? 'taken' : ''}" data-wtok="${t.id}" ${isTaken ? 'disabled' : ''}>
+          <div class="token-emoji-dot" style="background:${t.color}">${t.emoji}</div>
+          <span>${t.label}</span>
+          ${isTaken ? `<div class="token-taken-tag">${escapeHtml(owner.name)}</div>` : (isMine ? '<div class="token-taken-tag" style="color:#146c43">선택됨</div>' : '')}
+        </button>
+      `;
+    }).join('');
+
+    wrap.querySelectorAll('.token-option:not(.taken)').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextId = btn.dataset.wtok;
+        if (nextId === myTokenId) return;
+        selectedTokenId = nextId;
+        sendAction({ type: 'CHANGE_TOKEN', tokenId: nextId });
+      });
+    });
   }
 
   /* ---- Render Game Screen ---- */
@@ -1542,6 +1599,18 @@
   }
 
   /* ---- Auto Latest-Version Check (GitHub Pages cache bypass) ---- */
+  function applyReloadToVersion(remoteVersion) {
+    const guardKey = `bm_reloaded_${remoteVersion}`;
+    if (sessionStorage.getItem(guardKey)) return;
+    sessionStorage.setItem(guardKey, '1');
+    showToast('새 버전이 감지되었습니다! 최신 버전으로 새로고침합니다...');
+    setTimeout(() => {
+      const url = new URL(window.location.href);
+      url.searchParams.set('v', remoteVersion);
+      window.location.replace(url.toString());
+    }, 800);
+  }
+
   async function checkAppVersion() {
     // file:// 로컬 실행 시에는 건너뜀
     if (window.location.protocol === 'file:') return;
@@ -1554,17 +1623,18 @@
       const remoteVersion = data && data.version;
       if (!remoteVersion || remoteVersion === localVersion) return;
 
-      // 무한 새로고침 방지
-      const guardKey = `bm_reloaded_${remoteVersion}`;
-      if (sessionStorage.getItem(guardKey)) return;
-      sessionStorage.setItem(guardKey, '1');
+      // 이미 방에 입장했거나 게임 진행 중에는 절대 강제로 새로고침하지 않음!
+      const inActiveSession = Boolean(roomCode) || viewState.phase === 'playing';
+      if (inActiveSession) {
+        pendingUpdateVersion = remoteVersion;
+        if (notifiedUpdateVersion !== remoteVersion) {
+          notifiedUpdateVersion = remoteVersion;
+          showToast('새 버전이 배포되었습니다. 게임 종료 후 로비로 나가면 자동 적용됩니다.');
+        }
+        return;
+      }
 
-      showToast('새 버전이 감지되었습니다! 최신 버전으로 새로고침합니다...');
-      setTimeout(() => {
-        const url = new URL(window.location.href);
-        url.searchParams.set('v', remoteVersion);
-        window.location.replace(url.toString());
-      }, 900);
+      applyReloadToVersion(remoteVersion);
     } catch (_) {
       // 오프라인/네트워크 일시 오류는 무시
     }
