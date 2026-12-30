@@ -92,10 +92,10 @@
     { key: 'wildcard', label: '기복형' },
   ];
   const HORSE_CONDS = [
-    { label: '🔥최상', wMin: 48, wMax: 62 },
-    { label: '⚡좋음', wMin: 22, wMax: 30 },
-    { label: '➖보통', wMin: 10, wMax: 15 },
-    { label: '💤저조', wMin: 4,  wMax: 7  },
+    { label: '🔥최상', wMin: 28, wMax: 36 },
+    { label: '⚡좋음', wMin: 20, wMax: 26 },
+    { label: '➖보통', wMin: 14, wMax: 18 },
+    { label: '💤저조', wMin: 10, wMax: 14 },
   ];
   const HORSES = [
     { id: 0, num: 1, name: '썬더볼트',   odds: 3.4,  winProb: 1 / 6, style: 'front',    cond: HORSE_CONDS[2], color: '#2563eb' },
@@ -4138,12 +4138,12 @@
         }
       } else {
         clearInterval(timer);
-        settleHorseRace(HORSES[winnerIdx], totalBet);
+        settleHorseRace(HORSES[winnerIdx], totalBet, HORSES[secondIdx]);
       }
     }, 95);
   }
 
-  function settleHorseRace(winner, totalBet) {
+  function settleHorseRace(winner, totalBet, second = null) {
     HORSES.forEach((h) => $('hRunner' + h.id).classList.remove('running'));
 
     state.horseHistory = state.horseHistory || [];
@@ -4158,15 +4158,19 @@
     if (winCard) winCard.classList.add('winner-flash');
 
     const winBet = hBets[winner.id] || 0;
-    const payout = Math.floor(winBet * winner.odds);
+    const secondBet = (second && second.id !== winner.id) ? (hBets[second.id] || 0) : 0;
+    const winPayout = Math.floor(winBet * winner.odds);
+    const secondPayout = Math.floor(secondBet * 0.5);
+    const payout = winPayout + secondPayout;
     const net = payout - totalBet;
     state.chips += payout;
 
+    const secondNote = second ? ` / 2등: ${second.num}번 ${second.name} (0.5x)` : '';
     const statusEl = $('horseStatus');
     if (net > 0) {
       state.winStreak = (state.winStreak || 0) + 1;
       statusEl.className = 'result-strip win';
-      statusEl.textContent = `🏆 우승: ${winner.num}번 ${winner.name} (${winner.odds}x) · +${fmt(net)} 순수익!`;
+      statusEl.textContent = `🏆 우승: ${winner.num}번 ${winner.name} (${winner.odds}x)${secondNote} · +${fmt(net)} 순수익!`;
       if (winner.odds >= 6 || net >= 5000) {
         if (winner.odds >= 9) state.hasUnderdog = true;
         showBigWin(`${winner.num}번 ${winner.odds}X!`, `+${fmt(payout)} 칩`);
@@ -4177,11 +4181,13 @@
       }
     } else if (payout > 0) {
       statusEl.className = 'result-strip';
-      statusEl.textContent = `🏆 우승: ${winner.num}번 ${winner.name} (${winner.odds}x) · 회수 ${fmt(payout)} (${fmt(net)})`;
+      statusEl.textContent = secondPayout > 0 && winPayout === 0
+        ? `🥈 2등 환급(0.5x): ${second.num}번 ${second.name} · 회수 ${fmt(secondPayout)} (${fmt(net)})`
+        : `🏆 우승: ${winner.num}번 ${winner.name} (${winner.odds}x)${secondNote} · 회수 ${fmt(payout)} (${fmt(net)})`;
     } else {
       state.winStreak = 0;
       statusEl.className = 'result-strip lose';
-      statusEl.textContent = `🏆 우승: ${winner.num}번 ${winner.name} (${winner.odds}x) · ${fmt(net)} 칩`;
+      statusEl.textContent = `🏆 우승: ${winner.num}번 ${winner.name} (${winner.odds}x)${secondNote} · ${fmt(net)} 칩`;
       sfxLose();
       if (totalBet >= 5000) {
         publishChat(`💀 ${state.name}님이 경마 ${fmt(totalBet)} 칩 꺾임ㅋㅋ (우승: ${winner.name})`, 'lose');
@@ -9355,7 +9361,7 @@
     checkSeasonReset(true);
 
     // 새 패치 배포 감지 시 안전한 타이밍(진행 중인 판·베팅 없음)에만 자동 새로고침
-    const APP_VERSION = '20261231u';
+    const APP_VERSION = '20261231v';
     const RELOAD_GUARD_KEY = 'vip_reloaded_for_ver';
     let pendingReloadVer = '';
     let pendingReloadTimer = null;
